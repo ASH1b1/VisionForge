@@ -249,7 +249,7 @@ class AboutDialog(QDialog):
 
         # Footer copyright, license & tech stack + Close button
         self.copyright_label = QLabel(
-            f"<b style='color:{INK_PRIMARY};'>Copyright © 2026 张世杰 (Zhang Shijie) · VisionForge</b><br/>"
+            f"<b style='color:{INK_PRIMARY};'>Copyright © 2026 VisionForge</b><br/>"
             "许可协议：自有代码遵循 Apache License 2.0 ｜ sam3_src 遵循 Meta SAM License ｜ 第三方依赖见 NOTICE<br/>"
             "技术栈：PySide6 · OpenCV · PyTorch · Transformers",
             self,

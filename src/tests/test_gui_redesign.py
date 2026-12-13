@@ -285,7 +285,9 @@ def test_about_dialog_displays_wechat_qr_contact_and_copyright(qtbot):
     all_text = "\n".join(lbl.text() for lbl in dlg.findChildren(QLabel))
     assert "Jade的工坊" in all_text
     assert "公众号" in all_text
-    assert "Copyright © 2026 张世杰" in all_text
+    assert "Copyright © 2026 VisionForge" in all_text
+    assert "张世杰" not in all_text
+    assert "Zhang Shijie" not in all_text
     assert "Apache License 2.0" in all_text
 
 
