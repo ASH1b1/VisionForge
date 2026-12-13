@@ -85,3 +85,6 @@ debug_*.out
 !requirements-gpu.txt
 !README.md
 !.gitignore
+
+# Git worktrees
+.worktrees/
