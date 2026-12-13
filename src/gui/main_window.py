@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
     QHBoxLayout,
+    QInputDialog,
     QMainWindow,
     QMenu,
     QMessageBox,
@@ -67,6 +68,7 @@ from .managers.shortcut_manager import ShortcutManager
 from .models.app_state import AppStateManager
 from .models.detection_state import AppMode
 from .models.project_document import Annotation, ProjectDocument
+from .styles.theme_tokens import load_archival_stylesheet
 from .utils.class_utils import coerce_class_id, display_class_name, normalize_class_name
 from .utils.exporters.mask_exporter import MaskExporter
 from .utils.importers import COCOImporter, VOCImporter, YOLOImporter
@@ -154,13 +156,9 @@ class MainWindow(QMainWindow):
     # ==================== UI Construction ====================
 
     def _load_stylesheet(self) -> None:
-        root = _get_project_root()
-        style_path = root / self._product.stylesheet_relpath
-        if not style_path.exists():
-            style_path = root / "src" / "gui" / "styles" / "archival_paper.qss"
-        if style_path.exists():
-            with open(style_path, "r", encoding="utf-8") as f:
-                self.setStyleSheet(f.read())
+        qss = load_archival_stylesheet(_get_project_root(), self._product.stylesheet_relpath)
+        if qss:
+            self.setStyleSheet(qss)
 
     def _setup_ui(self) -> None:
         central = QWidget(self)
@@ -410,6 +408,7 @@ class MainWindow(QMainWindow):
         self.canvas.annotation_selected.connect(self.sam_click_ctrl.note_annotation_selected)
         self.canvas.import_requested.connect(self._on_empty_import_clicked)
         self.canvas.paths_dropped.connect(self._on_paths_dropped)
+        self.canvas.class_required_for_tool.connect(self._on_canvas_class_required)
         self.canvas.floating_ai_bar.run_requested.connect(self._on_floating_ai_run)
 
         self.canvas.set_callbacks(
@@ -936,6 +935,9 @@ class MainWindow(QMainWindow):
     def _apply_opened_video(self, meta: dict) -> None:
         self.explorer.set_classes({})
         self.inspector.set_class_names({})
+        self.explorer.set_selected_class(None)
+        self.state_manager._state.selected_class_id = None
+        self.canvas.set_selected_class_id(None)
         self.explorer.clear_files()
         path = meta["path"]
         self.state_manager._state.current_file = path
@@ -962,6 +964,9 @@ class MainWindow(QMainWindow):
     def _apply_opened_images(self, meta: dict) -> None:
         self.explorer.set_classes({})
         self.inspector.set_class_names({})
+        self.explorer.set_selected_class(None)
+        self.state_manager._state.selected_class_id = None
+        self.canvas.set_selected_class_id(None)
         directory = meta["directory"]
         files = meta["image_files"]
         self.state_manager._state.current_file = directory
@@ -1089,12 +1094,59 @@ class MainWindow(QMainWindow):
     def _on_zoom_changed(self, zoom: float):
         self.playback_bar.set_zoom(zoom)
 
+    def ensure_class_for_tool(self, tool: Tool) -> bool:
+        """Ensure a class exists and is selected before entering Rectangle/Polygon drawing."""
+        if tool not in (Tool.RECTANGLE, Tool.POLYGON):
+            return True
+
+        if self.project.class_names:
+            cur_id = self.state_manager.state.selected_class_id
+            if cur_id not in self.project.class_names:
+                first_cid = min(self.project.class_names.keys())
+                self.explorer.set_selected_class(first_cid)
+                self._on_class_selected(first_cid)
+            elif self.canvas._selected_class_id != cur_id:
+                self.canvas.set_selected_class_id(cur_id)
+            return True
+
+        class_name, ok = QInputDialog.getText(
+            self,
+            "创建标注类别",
+            "使用矩形/多边形工具前，请先创建一个类别（例如: person, car）：",
+            text="object",
+        )
+        name = class_name.strip() if ok and class_name else ""
+        if name:
+            cid = self.explorer.add_class(name)
+            self._on_class_added(name)
+            self.explorer.set_selected_class(cid)
+            self._on_class_selected(cid)
+            return True
+
+        self.state_manager.set_tool(Tool.SELECT)
+        self._show_status("请先创建类别后再使用绘制工具", 3500)
+        return False
+
+    def select_tool_with_guard(self, tool: Tool) -> bool:
+        """Activate tool after ensuring required class exists for drawing tools."""
+        if not self.ensure_class_for_tool(tool):
+            return False
+        self.state_manager.set_tool(tool)
+        return True
+
+    def _on_canvas_class_required(self, tool_name: str) -> None:
+        try:
+            tool = Tool(tool_name)
+        except ValueError:
+            return
+        self.ensure_class_for_tool(tool)
+
     def _on_tool_selected(self, tool_name: str):
         try:
             tool = Tool(tool_name)
         except ValueError:
             return
-        self.state_manager.set_tool(tool)
+        self.select_tool_with_guard(tool)
 
     def _on_format_tool_info(self, key: str) -> None:
         if key == "obb":
@@ -1213,6 +1265,14 @@ class MainWindow(QMainWindow):
     def _on_class_deleted(self, class_id: int):
         self.ann_ctrl.delete_class(class_id)
         self.inspector.set_class_names(self.project.class_names)
+        if not self.project.class_names:
+            self.explorer.set_selected_class(None)
+            self.state_manager._state.selected_class_id = None
+            self.canvas.set_selected_class_id(None)
+        elif self.state_manager._state.selected_class_id == class_id:
+            next_cid = min(self.project.class_names.keys())
+            self.explorer.set_selected_class(next_cid)
+            self._on_class_selected(next_cid)
         self._update_inspector()
         self._refresh_top_bar_counts()
         self._refresh_explorer_list()

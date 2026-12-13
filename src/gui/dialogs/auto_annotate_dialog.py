@@ -1,11 +1,25 @@
 ﻿"""批量自动标注对话框 - 使用 GroundingDINO 模型处理多张图片"""
 from PySide6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
-    QPushButton, QSpinBox, QCheckBox, QProgressBar, QTextEdit, QMessageBox, QRadioButton, QButtonGroup,
-    QGroupBox, QFrame, QComboBox
+    QButtonGroup,
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QProgressBar,
+    QPushButton,
+    QSlider,
+    QSpinBox,
+    QTextEdit,
+    QVBoxLayout,
+    QWidget,
 )
-from PySide6.QtCore import Qt, Signal, QThread, QObject
-from PySide6.QtGui import QImage
+from PySide6.QtCore import QRectF, Qt, Signal, QThread, QObject
+from PySide6.QtGui import QBrush, QColor, QImage, QPainter
 from pathlib import Path
 from typing import List, Tuple, Optional, TYPE_CHECKING, Dict
 import cv2
@@ -39,15 +53,157 @@ from ..models.detector_protocol import (
     filter_detections_by_project_classes,
     resolve_detector_handle,
 )
-from ..styles.theme_tokens import ACCENT_CINNABAR, ACCENT_JADE, FONT_MONO, INK_SECONDARY
+from ..components.floating_ai_bar import ToggleSwitch
+from ..styles.theme_tokens import (
+    ACCENT_CINNABAR,
+    ACCENT_CINNABAR_TINT,
+    ACCENT_JADE,
+    ACCENT_JADE_TINT,
+    BADGE_TEST,
+    BG_CARD,
+    BG_PAPER,
+    BG_PAPER_ACTIVE,
+    BORDER_HAIRLINE,
+    BORDER_STRONG,
+    FONT_MONO,
+    INK_PRIMARY,
+    INK_SECONDARY,
+)
 from .dialog_chrome import (
     apply_dialog_chrome,
-    make_card_frame,
-    make_dialog_header,
+    make_hairline,
     make_notice_banner,
-    make_section_label,
+    make_pill_badge,
     set_button_role,
 )
+
+BG_PARCHMENT = "#EDE8DD"
+BG_LOG_RECESSED = "#E8E2D5"
+
+
+class _SplitRatioBar(QWidget):
+    """Proportional 3-segment dataset split bar (Train / Val / Test)."""
+
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setFixedHeight(8)
+        self._train = 80
+        self._val = 10
+        self._test = 10
+
+    def set_ratios(self, train: int, val: int, test: int) -> None:
+        self._train = max(0, int(train))
+        self._val = max(0, int(val))
+        self._test = max(0, int(test))
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        _ = event
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        w = float(self.width())
+        h = float(self.height())
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QBrush(QColor(BG_PAPER_ACTIVE)))
+        painter.drawRoundedRect(QRectF(0, 0, w, h), 4.0, 4.0)
+
+        total = self._train + self._val + self._test
+        if total <= 0:
+            painter.end()
+            return
+
+        segments = [
+            (self._train, ACCENT_JADE),
+            (self._val, ACCENT_CINNABAR),
+            (self._test, BADGE_TEST),
+        ]
+        active = [(v, c) for v, c in segments if v > 0]
+        gap = 2.0
+        usable_w = max(0.0, w - gap * max(0, len(active) - 1))
+        x = 0.0
+        for idx, (val, color) in enumerate(active):
+            seg_w = usable_w * (val / total)
+            if idx == len(active) - 1:
+                seg_w = max(0.0, w - x)
+            painter.setBrush(QBrush(QColor(color)))
+            painter.drawRoundedRect(QRectF(x, 0.0, seg_w, h), 3.0, 3.0)
+            x += seg_w + gap
+        painter.end()
+
+
+def _make_section_heading(num: str, title: str, parent: QWidget | None = None) -> QWidget:
+    row_w = QWidget(parent)
+    row_w.setStyleSheet("background: transparent;")
+    row = QHBoxLayout(row_w)
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(8)
+    bar = QFrame(row_w)
+    bar.setFixedSize(3, 14)
+    bar.setStyleSheet(f"background-color: {ACCENT_CINNABAR}; border-radius: 1px;")
+    lbl = QLabel(f"{num}  {title}", row_w)
+    lbl.setStyleSheet(
+        f"color: {INK_PRIMARY}; font-size: 12.5px; font-weight: 700; background: transparent;"
+    )
+    row.addWidget(bar)
+    row.addWidget(lbl)
+    row.addStretch(1)
+    return row_w
+
+
+def _make_threshold_cell(
+    title: str,
+    hint: str,
+    min_v: int,
+    max_v: int,
+    value: int,
+    tooltip: str,
+    parent: QWidget,
+) -> tuple[QWidget, QSlider]:
+    cell = QWidget(parent)
+    cell.setStyleSheet("background: transparent;")
+    col = QVBoxLayout(cell)
+    col.setContentsMargins(0, 0, 0, 0)
+    col.setSpacing(4)
+
+    top = QHBoxLayout()
+    top.setContentsMargins(0, 0, 0, 0)
+    top.setSpacing(6)
+    name_lbl = QLabel(title, cell)
+    name_lbl.setStyleSheet(
+        f"color: {INK_PRIMARY}; font-size: 12px; font-weight: 600; background: transparent;"
+    )
+    hint_pill = QLabel(hint, cell)
+    hint_pill.setStyleSheet(
+        f"background-color: {BG_PAPER}; color: {INK_SECONDARY}; "
+        f"border: 1px solid {BORDER_HAIRLINE}; border-radius: 8px; "
+        f"padding: 1px 7px; font-size: 10.5px;"
+    )
+    top.addWidget(name_lbl)
+    top.addStretch(1)
+    top.addWidget(hint_pill)
+    col.addLayout(top)
+
+    bot = QHBoxLayout()
+    bot.setContentsMargins(0, 0, 0, 0)
+    bot.setSpacing(8)
+    val_lbl = QLabel(f"{value}%", cell)
+    val_lbl.setFixedWidth(40)
+    val_lbl.setStyleSheet(
+        f"color: {ACCENT_CINNABAR}; font-family: {FONT_MONO}; "
+        f"font-size: 13px; font-weight: 700; background: transparent;"
+    )
+    slider = QSlider(Qt.Horizontal, cell)
+    slider.setRange(min_v, max_v)
+    slider.setValue(value)
+    slider.setSingleStep(5)
+    slider.setPageStep(10)
+    slider.setCursor(Qt.PointingHandCursor)
+    slider.setToolTip(tooltip)
+    slider.valueChanged.connect(lambda v, lbl=val_lbl: lbl.setText(f"{v}%"))
+    bot.addWidget(val_lbl)
+    bot.addWidget(slider, stretch=1)
+    col.addLayout(bot)
+    return cell, slider
 
 # 配置日志
 logger = logging.getLogger(__name__)
@@ -587,236 +743,394 @@ class AutoAnnotateDialog(QDialog):
     def _setup_ui(self):
         """设置UI"""
         self.setWindowTitle("自动标注图像")
-        apply_dialog_chrome(self, min_width=560)
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 18, 20, 18)
-        layout.setSpacing(10)
-
-        layout.addWidget(
-            make_dialog_header(
-                "AI 自动标注",
-                "支持单张或全数据集批量检测，并可选联动 SAM3 分割与数据集划分",
-                self,
-            )
+        apply_dialog_chrome(self, min_width=580)
+        check_url = (
+            Path(__file__).resolve().parents[1] / "resources" / "check_white.png"
+        ).resolve().as_posix()
+        self.setStyleSheet(
+            self.styleSheet()
+            + f"""
+            QFrame#recessedParchment {{
+                background-color: {BG_PARCHMENT};
+                border: 1px solid {BORDER_HAIRLINE};
+                border-radius: 8px;
+            }}
+            QFrame#recessedParchment QLabel {{
+                background: transparent;
+            }}
+            QFrame#recessedLog {{
+                background-color: {BG_LOG_RECESSED};
+                border: 1px solid {BORDER_HAIRLINE};
+                border-radius: 8px;
+            }}
+            QFrame#recessedLog QLabel {{
+                background: transparent;
+            }}
+            QFrame#modeTrack {{
+                background-color: {BG_PAPER_ACTIVE};
+                border: 1px solid {BORDER_HAIRLINE};
+                border-radius: 8px;
+            }}
+            QPushButton#segModeBtn {{
+                background: transparent;
+                border: 1px solid transparent;
+                border-radius: 6px;
+                padding: 5px 12px;
+                color: {INK_SECONDARY};
+                font-weight: 500;
+            }}
+            QPushButton#segModeBtn:hover {{
+                color: {INK_PRIMARY};
+            }}
+            QPushButton#segModeBtn:checked {{
+                background-color: {BG_CARD};
+                border: 1px solid {ACCENT_CINNABAR};
+                color: {ACCENT_CINNABAR};
+                font-weight: 700;
+            }}
+            QPushButton#presetPillBtn {{
+                background-color: {BG_PAPER};
+                border: 1px solid {BORDER_HAIRLINE};
+                border-radius: 5px;
+                padding: 2px 9px;
+                color: {INK_SECONDARY};
+                font-size: 11.5px;
+            }}
+            QPushButton#presetPillBtn:hover {{
+                border-color: {BORDER_STRONG};
+                color: {INK_PRIMARY};
+            }}
+            QPushButton#presetPillBtn[active="true"] {{
+                background-color: {ACCENT_CINNABAR_TINT};
+                border: 1px solid {ACCENT_CINNABAR};
+                color: {ACCENT_CINNABAR};
+                font-weight: 700;
+            }}
+            QCheckBox::indicator {{
+                width: 15px;
+                height: 15px;
+                border: 1.5px solid {BORDER_STRONG};
+                border-radius: 4px;
+                background-color: {BG_CARD};
+            }}
+            QCheckBox::indicator:hover {{
+                border-color: {ACCENT_CINNABAR};
+            }}
+            QCheckBox::indicator:checked {{
+                background-color: {ACCENT_CINNABAR};
+                border-color: {ACCENT_CINNABAR};
+                image: url({check_url});
+            }}
+            """
         )
 
-        # ---- Mode + Prompt + Thresholds Card ----
-        param_card = make_card_frame(self)
-        p_layout = QVBoxLayout(param_card)
-        p_layout.setContentsMargins(14, 12, 14, 12)
-        p_layout.setSpacing(8)
+        detector = resolve_detector_handle(
+            grounding=self._model,
+            model_ctrl=self._model_ctrl,
+        )
+        is_closed_set = detector is not None and hasattr(detector, "class_names_list")
 
-        mode_layout = QHBoxLayout()
-        mode_layout.addWidget(make_section_label("处理模式", param_card))
-        mode_layout.addSpacing(8)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 16, 20, 16)
+        layout.setSpacing(10)
+
+        # ---- Header ----
+        head_row = QHBoxLayout()
+        head_row.setSpacing(10)
+        title_lbl = QLabel("AI 自动标注", self)
+        title_lbl.setStyleSheet(
+            f"color: {INK_PRIMARY}; font-size: 18px; font-weight: 700; background: transparent;"
+        )
+        head_row.addWidget(title_lbl)
+        badge_text = "自定义 YOLO ONNX" if is_closed_set else "GroundingDINO · SAM3"
+        engine_badge = make_pill_badge(badge_text, ACCENT_CINNABAR_TINT, ACCENT_CINNABAR, self)
+        engine_badge.setStyleSheet(
+            engine_badge.styleSheet() + " border: 1px solid #EBC5BF;"
+        )
+        head_row.addWidget(engine_badge)
+        head_row.addStretch(1)
+        layout.addLayout(head_row)
+
+        sub_lbl = QLabel("支持单张或全数据集批量检测，可选联动 SAM3 分割与数据集划分", self)
+        sub_lbl.setStyleSheet(f"color: {INK_SECONDARY}; font-size: 12px; background: transparent;")
+        layout.addWidget(sub_lbl)
+        layout.addWidget(make_hairline(self))
+
+        # ---- 01 Mode & Prompt (flat on warm paper) ----
+        layout.addWidget(_make_section_heading("01", "处理模式与文本提示", self))
+
+        mode_track = QFrame(self)
+        mode_track.setObjectName("modeTrack")
+        track_layout = QHBoxLayout(mode_track)
+        track_layout.setContentsMargins(3, 3, 3, 3)
+        track_layout.setSpacing(4)
+
         self.mode_group = QButtonGroup(self)
-        self.single_mode_btn = QRadioButton("单张图片", param_card)
-        self.batch_mode_btn = QRadioButton("批量处理所有图片", param_card)
+        self.mode_group.setExclusive(True)
+        self.single_mode_btn = QPushButton("单张图片", mode_track)
+        self.single_mode_btn.setObjectName("segModeBtn")
+        self.single_mode_btn.setCheckable(True)
         self.single_mode_btn.setChecked(True)
+        self.single_mode_btn.setCursor(Qt.PointingHandCursor)
+
+        n_imgs = len(self._image_files)
+        batch_text = f"批量处理所有图片 ({n_imgs} 张)" if n_imgs else "批量处理所有图片"
+        self.batch_mode_btn = QPushButton(batch_text, mode_track)
+        self.batch_mode_btn.setObjectName("segModeBtn")
+        self.batch_mode_btn.setCheckable(True)
+        self.batch_mode_btn.setCursor(Qt.PointingHandCursor)
+
         self.mode_group.addButton(self.single_mode_btn, 0)
         self.mode_group.addButton(self.batch_mode_btn, 1)
         self.single_mode_btn.toggled.connect(self._on_mode_changed)
-        mode_layout.addWidget(self.single_mode_btn)
-        mode_layout.addWidget(self.batch_mode_btn)
-        mode_layout.addStretch(1)
-        p_layout.addLayout(mode_layout)
+        track_layout.addWidget(self.single_mode_btn, stretch=1)
+        track_layout.addWidget(self.batch_mode_btn, stretch=1)
+        layout.addWidget(mode_track)
 
-        p_layout.addWidget(make_section_label("文本提示词（逗号分隔）", param_card))
-        self.prompt_input = QLineEdit(param_card)
+        prompt_lbl = QLabel("提示词 (Prompts)", self)
+        prompt_lbl.setStyleSheet(
+            f"color: {INK_SECONDARY}; font-size: 11.5px; font-weight: 600; background: transparent;"
+        )
+        layout.addWidget(prompt_lbl)
+
+        self.prompt_input = QLineEdit(self)
         self.prompt_input.setPlaceholderText("例如: person, car, dog")
         self.prompt_input.setText("person, car, bicycle")
-        p_layout.addWidget(self.prompt_input)
+        self.prompt_input.setStyleSheet(
+            f"background-color: {BG_CARD}; border: 1px solid {BORDER_STRONG}; "
+            f"border-radius: 6px; padding: 6px 10px; color: {INK_PRIMARY};"
+        )
+        layout.addWidget(self.prompt_input)
 
-        # Thresholds grid
-        thresh_layout = QHBoxLayout()
-        thresh_layout.setSpacing(8)
-        thresh_layout.addWidget(QLabel("框阈值:", param_card))
-        self.box_threshold = QSpinBox(param_card)
-        self.box_threshold.setRange(1, 100)
-        self.box_threshold.setValue(25)
-        self.box_threshold.setSuffix("%")
-        self.box_threshold.setSingleStep(5)
-        thresh_layout.addWidget(self.box_threshold)
+        opts_row = QHBoxLayout()
+        opts_row.setSpacing(10)
+        unk_lbl = QLabel("未知类别:", self)
+        unk_lbl.setStyleSheet(f"color: {INK_SECONDARY}; font-size: 12px; background: transparent;")
+        opts_row.addWidget(unk_lbl)
 
-        thresh_layout.addWidget(QLabel("文本阈值:", param_card))
-        self.text_threshold = QSpinBox(param_card)
-        self.text_threshold.setRange(1, 100)
-        self.text_threshold.setValue(25)
-        self.text_threshold.setSuffix("%")
-        self.text_threshold.setSingleStep(5)
-        thresh_layout.addWidget(self.text_threshold)
-
-        thresh_layout.addWidget(QLabel("未知类别:", param_card))
-        self._unmatched_combo = QComboBox(param_card)
+        self._unmatched_combo = QComboBox(self)
         self._unmatched_combo.addItem("创建新类", UNMATCHED_CREATE)
         self._unmatched_combo.addItem("跳过未知类", UNMATCHED_SKIP)
-        thresh_layout.addWidget(self._unmatched_combo)
-        p_layout.addLayout(thresh_layout)
+        self._unmatched_combo.setStyleSheet(
+            f"background-color: {BG_PARCHMENT}; border: 1px solid {BORDER_HAIRLINE}; "
+            f"border-radius: 6px; padding: 4px 8px;"
+        )
+        opts_row.addWidget(self._unmatched_combo)
+        opts_row.addSpacing(4)
 
-        # NMS / IOU / SAM3 thresholds
-        nms_layout = QHBoxLayout()
-        nms_layout.setSpacing(8)
-        nms_layout.addWidget(QLabel("NMS:", param_card))
-        self.nms_threshold = QSpinBox(param_card)
-        self.nms_threshold.setRange(10, 100)
-        self.nms_threshold.setValue(50)
-        self.nms_threshold.setSuffix("%")
-        self.nms_threshold.setSingleStep(5)
-        self.nms_threshold.setToolTip("非极大值抑制阈值，100%禁用。IOU > 此值时过滤重叠框")
-        nms_layout.addWidget(self.nms_threshold)
-
-        nms_layout.addWidget(QLabel("IOU:", param_card))
-        self.iou_threshold = QSpinBox(param_card)
-        self.iou_threshold.setRange(10, 95)
-        self.iou_threshold.setValue(50)
-        self.iou_threshold.setSuffix("%")
-        self.iou_threshold.setSingleStep(5)
-        self.iou_threshold.setToolTip("IoU 阈值，用于 NMS 判断两个框的重叠程度")
-        nms_layout.addWidget(self.iou_threshold)
-
-        nms_layout.addWidget(QLabel("SAM对齐:", param_card))
-        self.sam_alignment_iou_threshold = QSpinBox(param_card)
-        self.sam_alignment_iou_threshold.setRange(1, 95)
-        self.sam_alignment_iou_threshold.setValue(10)
-        self.sam_alignment_iou_threshold.setSuffix("%")
-        self.sam_alignment_iou_threshold.setSingleStep(5)
-        nms_layout.addWidget(self.sam_alignment_iou_threshold)
-
-        nms_layout.addWidget(QLabel("SAM阈值:", param_card))
-        self.sam_confidence_threshold = QSpinBox(param_card)
-        self.sam_confidence_threshold.setRange(1, 100)
-        self.sam_confidence_threshold.setValue(25)
-        self.sam_confidence_threshold.setSuffix("%")
-        self.sam_confidence_threshold.setSingleStep(5)
-        nms_layout.addWidget(self.sam_confidence_threshold)
-        p_layout.addLayout(nms_layout)
-
-        # Options row
-        opts_row = QHBoxLayout()
-        opts_row.setSpacing(14)
-        self.use_gpu = QCheckBox("使用 GPU (AMP)", param_card)
+        self.use_gpu = QCheckBox("GPU 加速 (AMP)", self)
         self.use_gpu.setChecked(True)
         self.use_gpu.setToolTip("启用 CUDA autocast（AMP）。取消后仍用 GPU，但关闭半精度运算")
         opts_row.addWidget(self.use_gpu)
 
-        self._segmentation_checkbox = QCheckBox("同时生成多边形（更慢）", param_card)
+        self._segmentation_checkbox = QCheckBox("联动 SAM3 生成多边形", self)
         self._segmentation_checkbox.setChecked(False)
         self._segmentation_checkbox.setEnabled(True)
         self._segmentation_checkbox.setToolTip("将额外调用 SAM3 生成多边形，推荐先出框再补分割")
         opts_row.addWidget(self._segmentation_checkbox)
 
-        self.prompt_enhance_check = QCheckBox("启用提示词增强", param_card)
+        self.prompt_enhance_check = QCheckBox("提示词增强", self)
         self.prompt_enhance_check.setChecked(False)
         self.prompt_enhance_check.setToolTip("使用同义词扩展增强检测效果，包含遥感领域专用词库")
         opts_row.addWidget(self.prompt_enhance_check)
         opts_row.addStretch(1)
-        p_layout.addLayout(opts_row)
-
-        layout.addWidget(param_card)
+        layout.addLayout(opts_row)
 
         self._model_hint_label = make_notice_banner("", tone="amber", parent=self)
-        detector = resolve_detector_handle(
-            grounding=self._model,
-            model_ctrl=self._model_ctrl,
-        )
-        if detector is not None and hasattr(detector, "class_names_list"):
+        if is_closed_set:
             self._model_hint_label.setText("当前为自定义 YOLO ONNX，使用模型内类别，无需文本提示")
             self.prompt_input.setPlaceholderText("YOLO ONNX 预标可留空；文本提示仅用于开放词汇检测器")
         else:
             self._model_hint_label.setVisible(False)
         layout.addWidget(self._model_hint_label)
 
-        # ── Dataset Split Config ──────────────────────────────────────────────
-        split_group = QGroupBox("数据集划分（批量模式）", self)
-        split_group.setCheckable(True)
-        split_group.setChecked(True)
-        self.split_group = split_group
-        split_layout = QVBoxLayout(split_group)
-        split_layout.setContentsMargins(12, 10, 12, 10)
-        split_layout.setSpacing(6)
+        # ---- 02 Threshold Parameters Grid (recessed parchment) ----
+        thresh_panel = QFrame(self)
+        thresh_panel.setObjectName("recessedParchment")
+        tp_layout = QVBoxLayout(thresh_panel)
+        tp_layout.setContentsMargins(12, 10, 12, 12)
+        tp_layout.setSpacing(10)
+        tp_layout.addWidget(_make_section_heading("02", "检测与分割阈值参数", thresh_panel))
+
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(18)
+        grid.setVerticalSpacing(10)
+
+        c_box, self.box_threshold = _make_threshold_cell(
+            "框阈值", "过滤低置信度框", 1, 100, 25, "检测框置信度过滤阈值", thresh_panel
+        )
+        c_txt, self.text_threshold = _make_threshold_cell(
+            "文本阈值", "文本匹配敏感度", 1, 100, 25, "文本提示词语义匹配阈值", thresh_panel
+        )
+        c_nms, self.nms_threshold = _make_threshold_cell(
+            "NMS 阈值", "重叠框抑制", 10, 100, 50, "非极大值抑制阈值，100% 禁用", thresh_panel
+        )
+        c_iou, self.iou_threshold = _make_threshold_cell(
+            "IOU 阈值", "交并比判定", 10, 95, 50, "IoU 阈值，用于判断两个框的重叠程度", thresh_panel
+        )
+        c_salign, self.sam_alignment_iou_threshold = _make_threshold_cell(
+            "SAM3 对齐", "框与Mask对齐", 1, 95, 10, "GroundingDINO 框与 SAM3 掩码匹配 IoU 阈值", thresh_panel
+        )
+        c_sconf, self.sam_confidence_threshold = _make_threshold_cell(
+            "SAM3 置信度", "Mask内部过滤", 1, 100, 25, "SAM3 内部 mask 过滤阈值，过高会导致 0 mask", thresh_panel
+        )
+
+        grid.addWidget(c_box, 0, 0)
+        grid.addWidget(c_txt, 0, 1)
+        grid.addWidget(c_nms, 1, 0)
+        grid.addWidget(c_iou, 1, 1)
+        grid.addWidget(c_salign, 2, 0)
+        grid.addWidget(c_sconf, 2, 1)
+        tp_layout.addLayout(grid)
+        layout.addWidget(thresh_panel)
+
+        # ---- 03 Dataset Split (recessed parchment) ----
+        split_panel = QFrame(self)
+        split_panel.setObjectName("recessedParchment")
+        sp_layout = QVBoxLayout(split_panel)
+        sp_layout.setContentsMargins(12, 10, 12, 10)
+        sp_layout.setSpacing(8)
+
+        sp_head = QHBoxLayout()
+        sp_head.setSpacing(8)
+        self.split_group = ToggleSwitch(split_panel)
+        self.split_group.setChecked(True)
+        sp_head.addWidget(self.split_group)
+
+        sp_title = QLabel("03  数据集划分（批量模式）", split_panel)
+        sp_title.setStyleSheet(f"color: {INK_PRIMARY}; font-size: 12.5px; font-weight: 700;")
+        sp_head.addWidget(sp_title)
+        sp_head.addStretch(1)
+
+        self.split_sum_label = make_pill_badge("= 100% ✓", ACCENT_JADE_TINT, ACCENT_JADE, split_panel)
+        self.split_sum_label.setStyleSheet(
+            self.split_sum_label.styleSheet()
+            + f" font-family: {FONT_MONO}; border: 1px solid #BDD7C8;"
+        )
+        sp_head.addWidget(self.split_sum_label)
+        sp_layout.addLayout(sp_head)
+
+        self._split_body = QWidget(split_panel)
+        self._split_body.setStyleSheet("background: transparent;")
+        sb_layout = QVBoxLayout(self._split_body)
+        sb_layout.setContentsMargins(0, 0, 0, 0)
+        sb_layout.setSpacing(8)
+
+        self._split_bar = _SplitRatioBar(self._split_body)
+        sb_layout.addWidget(self._split_bar)
 
         preset_row = QHBoxLayout()
-        preset_row.addWidget(QLabel("预设:", split_group))
-        for label, vals in [("8:1:1", (80, 10, 10)), ("8:2:0", (80, 20, 0)), ("7:2:1", (70, 20, 10)), ("全部Train", (100, 0, 0))]:
-            btn = QPushButton(label, split_group)
+        preset_row.setSpacing(6)
+        preset_lbl = QLabel("预设:", self._split_body)
+        preset_lbl.setStyleSheet(f"color: {INK_SECONDARY}; font-size: 12px;")
+        preset_row.addWidget(preset_lbl)
+
+        self._preset_buttons: list[tuple[QPushButton, tuple[int, int, int]]] = []
+        for label, vals in [
+            ("8:1:1", (80, 10, 10)),
+            ("8:2:0", (80, 20, 0)),
+            ("7:2:1", (70, 20, 10)),
+            ("全部 Train", (100, 0, 0)),
+        ]:
+            btn = QPushButton(label, self._split_body)
+            btn.setObjectName("presetPillBtn")
             btn.setFixedHeight(24)
-            btn.setStyleSheet("padding: 0 8px;")
+            btn.setCursor(Qt.PointingHandCursor)
             btn.clicked.connect(lambda _=False, v=vals: self._apply_split_preset(*v))
             preset_row.addWidget(btn)
-        preset_row.addStretch()
-        split_layout.addLayout(preset_row)
+            self._preset_buttons.append((btn, vals))
+        preset_row.addStretch(1)
+        sb_layout.addLayout(preset_row)
 
         ratio_row = QHBoxLayout()
-        ratio_row.addWidget(QLabel("Train:", split_group))
-        self.split_train = QSpinBox(split_group)
-        self.split_train.setRange(0, 100)
-        self.split_train.setValue(80)
-        self.split_train.setSuffix("%")
-        self.split_train.setFixedWidth(70)
-        self.split_train.valueChanged.connect(self._on_split_changed)
-        ratio_row.addWidget(self.split_train)
+        ratio_row.setSpacing(8)
+        for dot_color, name, attr, default_v in (
+            (ACCENT_JADE, "Train", "split_train", 80),
+            (ACCENT_CINNABAR, "Val", "split_val", 10),
+            (BADGE_TEST, "Test", "split_test", 10),
+        ):
+            dot = QLabel("●", self._split_body)
+            dot.setStyleSheet(f"color: {dot_color}; font-size: 10px;")
+            lbl = QLabel(name, self._split_body)
+            lbl.setStyleSheet(f"color: {INK_PRIMARY}; font-size: 12px; font-weight: 600;")
+            spin = QSpinBox(self._split_body)
+            spin.setRange(0, 100)
+            spin.setValue(default_v)
+            spin.setSuffix("%")
+            spin.setFixedWidth(64)
+            spin.setStyleSheet(
+                f"background-color: {BG_PAPER}; border: 1px solid {BORDER_HAIRLINE}; "
+                f"border-radius: 5px; padding: 2px 4px; font-family: {FONT_MONO};"
+            )
+            spin.valueChanged.connect(self._on_split_changed)
+            setattr(self, attr, spin)
+            ratio_row.addWidget(dot)
+            ratio_row.addWidget(lbl)
+            ratio_row.addWidget(spin)
 
-        ratio_row.addWidget(QLabel("Val:", split_group))
-        self.split_val = QSpinBox(split_group)
-        self.split_val.setRange(0, 100)
-        self.split_val.setValue(10)
-        self.split_val.setSuffix("%")
-        self.split_val.setFixedWidth(70)
-        self.split_val.valueChanged.connect(self._on_split_changed)
-        ratio_row.addWidget(self.split_val)
-
-        ratio_row.addWidget(QLabel("Test:", split_group))
-        self.split_test = QSpinBox(split_group)
-        self.split_test.setRange(0, 100)
-        self.split_test.setValue(10)
-        self.split_test.setSuffix("%")
-        self.split_test.setFixedWidth(70)
-        self.split_test.valueChanged.connect(self._on_split_changed)
-        ratio_row.addWidget(self.split_test)
-
-        self.split_sum_label = QLabel("= 100% ✓", split_group)
-        self.split_sum_label.setStyleSheet(
-            f"color: {ACCENT_JADE}; font-family: {FONT_MONO}; font-weight: 700; background: transparent;"
-        )
-        ratio_row.addWidget(self.split_sum_label)
-        ratio_row.addStretch()
-        split_layout.addLayout(ratio_row)
-
-        seed_row = QHBoxLayout()
-        self.split_fixed_seed = QCheckBox("固定随机种子 (可复现)", split_group)
+        ratio_row.addStretch(1)
+        self.split_fixed_seed = QCheckBox("固定随机种子", self._split_body)
         self.split_fixed_seed.setChecked(True)
-        seed_row.addWidget(self.split_fixed_seed)
-        seed_row.addStretch()
-        split_layout.addLayout(seed_row)
-        layout.addWidget(split_group)
+        ratio_row.addWidget(self.split_fixed_seed)
+        sb_layout.addLayout(ratio_row)
+
+        sp_layout.addWidget(self._split_body)
+        self.split_group.toggled.connect(self._split_body.setEnabled)
+        layout.addWidget(split_panel)
 
         self._prompt_enhancer = PromptEnhancer(enable_remote_sensing=True)
 
-        self.batch_info_label = QLabel("", self)
-        self.batch_info_label.setStyleSheet(f"color: {INK_SECONDARY}; font-size: 12px; background: transparent;")
-        self.batch_info_label.setVisible(False)
-        layout.addWidget(self.batch_info_label)
+        # ---- 04 Log Box (recessed darker parchment) ----
+        log_panel = QFrame(self)
+        log_panel.setObjectName("recessedLog")
+        log_layout = QVBoxLayout(log_panel)
+        log_layout.setContentsMargins(12, 8, 12, 8)
+        log_layout.setSpacing(4)
 
-        self.progress_label = QLabel("", self)
-        self.progress_label.setStyleSheet(f"color: {INK_SECONDARY}; font-size: 11.5px; background: transparent;")
-        layout.addWidget(self.progress_label)
+        log_top = QHBoxLayout()
+        log_hdr = QLabel("04  运行日志", log_panel)
+        log_hdr.setStyleSheet(f"color: {INK_SECONDARY}; font-size: 11.5px; font-weight: 600;")
+        log_top.addWidget(log_hdr)
+        log_top.addStretch(1)
+        self.progress_label = QLabel("", log_panel)
+        self.progress_label.setStyleSheet(f"color: {ACCENT_CINNABAR}; font-size: 11.5px; font-weight: 600;")
+        log_top.addWidget(self.progress_label)
+        log_layout.addLayout(log_top)
 
-        self.progress_bar = QProgressBar(self)
+        self.progress_bar = QProgressBar(log_panel)
         self.progress_bar.setRange(0, 0)
-        self.progress_bar.setFixedHeight(8)
+        self.progress_bar.setFixedHeight(6)
         self.progress_bar.hide()
-        layout.addWidget(self.progress_bar)
+        log_layout.addWidget(self.progress_bar)
 
-        layout.addWidget(make_section_label("运行日志", self))
-        self.log_text = QTextEdit(self)
-        self.log_text.setMaximumHeight(96)
+        self.log_text = QTextEdit(log_panel)
+        self.log_text.setMaximumHeight(68)
         self.log_text.setReadOnly(True)
-        self.log_text.setStyleSheet(f"font-family: {FONT_MONO}; font-size: 11px;")
-        layout.addWidget(self.log_text)
+        self.log_text.setStyleSheet(
+            f"background: transparent; border: none; color: {INK_SECONDARY}; "
+            f"font-family: {FONT_MONO}; font-size: 11px; padding: 0;"
+        )
+        engine_name = "自定义 YOLO" if is_closed_set else "GroundingDINO"
+        self.log_text.setPlainText(f"[就绪] 引擎: {engine_name} · 调整参数后点击「开始运行」")
+        log_layout.addWidget(self.log_text)
+        layout.addWidget(log_panel)
 
+        layout.addWidget(make_hairline(self))
+
+        # ---- Footer ----
         btn_layout = QHBoxLayout()
-        btn_layout.addStretch()
+        btn_layout.setSpacing(8)
+        footer_dot = QLabel("●", self)
+        footer_dot.setStyleSheet(f"color: {ACCENT_CINNABAR}; font-size: 10px; background: transparent;")
+        btn_layout.addWidget(footer_dot)
+
+        self.batch_info_label = QLabel("单张图片模式", self)
+        self.batch_info_label.setStyleSheet(
+            f"color: {INK_SECONDARY}; font-size: 12px; font-weight: 600; background: transparent;"
+        )
+        btn_layout.addWidget(self.batch_info_label)
+        btn_layout.addStretch(1)
+
         self.cancel_btn = QPushButton("取消", self)
         set_button_role(self.cancel_btn, "secondary")
         self.cancel_btn.clicked.connect(self._on_cancel)
@@ -827,24 +1141,27 @@ class AutoAnnotateDialog(QDialog):
         btn_layout.addWidget(self.run_btn)
         layout.addLayout(btn_layout)
 
+        self._on_split_changed()
+
     def _set_single_mode(self):
         """设置单张模式"""
         self._batch_mode = False
-        self.batch_info_label.setVisible(False)
+        self.batch_info_label.setText("单张图片模式")
         self.progress_bar.setRange(0, 0)
-        # 单张模式下折叠 split 区域
         self.split_group.setChecked(False)
         self.split_group.setEnabled(False)
+        self._split_body.setEnabled(False)
 
     def _set_batch_mode(self):
         """设置批量模式"""
         self._batch_mode = True
         count = len(self._image_files)
         self.batch_info_label.setText(f"将处理 {count} 张图片")
-        self.batch_info_label.setVisible(True)
         self.batch_mode_btn.setChecked(True)
         self.progress_bar.setRange(0, count)
         self.split_group.setEnabled(True)
+        self.split_group.setChecked(True)
+        self._split_body.setEnabled(True)
 
     # ── Split helpers ─────────────────────────────────────────────────────────
 
@@ -862,17 +1179,32 @@ class AutoAnnotateDialog(QDialog):
         self._on_split_changed()
 
     def _on_split_changed(self):
-        """划分比例变化时更新合计提示"""
-        total = self.split_train.value() + self.split_val.value() + self.split_test.value()
+        """划分比例变化时更新合计提示与比例条"""
+        tr = self.split_train.value()
+        va = self.split_val.value()
+        te = self.split_test.value()
+        self._split_bar.set_ratios(tr, va, te)
+
+        for btn, vals in getattr(self, "_preset_buttons", []):
+            is_match = (tr, va, te) == vals
+            btn.setProperty("active", "true" if is_match else "false")
+            btn.style().unpolish(btn)
+            btn.style().polish(btn)
+
+        total = tr + va + te
         if total == 100:
             self.split_sum_label.setText("= 100% ✓")
             self.split_sum_label.setStyleSheet(
-                f"color: {ACCENT_JADE}; font-family: {FONT_MONO}; font-weight: 700; background: transparent;"
+                f"background-color: {ACCENT_JADE_TINT}; color: {ACCENT_JADE}; "
+                f"border: 1px solid #BDD7C8; border-radius: 5px; padding: 2px 8px; "
+                f"font-family: {FONT_MONO}; font-size: 11px; font-weight: 700;"
             )
         else:
-            self.split_sum_label.setText(f"= {total}%  ✗")
+            self.split_sum_label.setText(f"= {total}% ✗")
             self.split_sum_label.setStyleSheet(
-                f"color: {ACCENT_CINNABAR}; font-family: {FONT_MONO}; font-weight: 700; background: transparent;"
+                f"background-color: {ACCENT_CINNABAR_TINT}; color: {ACCENT_CINNABAR}; "
+                f"border: 1px solid #EBC5BF; border-radius: 5px; padding: 2px 8px; "
+                f"font-family: {FONT_MONO}; font-size: 11px; font-weight: 700;"
             )
 
     def _compute_split(self, image_files: List[Path]) -> Dict[int, str]:

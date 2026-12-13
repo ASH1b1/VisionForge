@@ -183,3 +183,92 @@ def test_secondary_dialogs_instantiate_cleanly(qtbot):
     ):
         qtbot.addWidget(dlg)
         assert dlg.windowTitle()
+
+
+def test_canvas_emits_class_required_before_drawing_rect_or_polygon(qtbot):
+    from src.gui.components.canvas_widget import CanvasWidget
+    from src.gui.models.app_state import Tool
+
+    canvas = CanvasWidget()
+    qtbot.addWidget(canvas)
+    img = QImage(200, 200, QImage.Format_RGB32)
+    img.fill(0)
+    canvas.resize(400, 300)
+    canvas.set_image(img)
+    canvas.set_selected_class_id(None)
+
+    requested = []
+    canvas.class_required_for_tool.connect(requested.append)
+    pos = canvas._image_to_canvas_coords(0.5, 0.5)
+
+    canvas.set_tool(Tool.RECTANGLE)
+    canvas._handle_rectangle_press(pos)
+    assert canvas._creating is False
+
+    canvas.set_tool(Tool.POLYGON)
+    canvas._handle_polygon_press(pos)
+    assert canvas._polygon_vertices == []
+    assert requested == ["rectangle", "polygon"]
+
+
+def test_select_tool_with_guard_prompts_and_reverts_or_activates(qtbot, monkeypatch):
+    from PySide6.QtWidgets import QInputDialog
+
+    from src.gui.controllers.model_controller import ModelController
+    from src.gui.main_window import MainWindow
+    from src.gui.models.app_state import Tool
+
+    monkeypatch.setattr(ModelController, "load_grounding_dino", lambda self, root: False)
+    win = MainWindow()
+    qtbot.addWidget(win)
+    win.project.class_names.clear()
+    win.explorer.set_classes({})
+    win.inspector.set_class_names({})
+    win.state_manager._state.selected_class_id = None
+    win.canvas.set_selected_class_id(None)
+
+    # User cancels class creation -> reverts to SELECT
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **kw: ("", False))
+    assert win.select_tool_with_guard(Tool.RECTANGLE) is False
+    assert win.state_manager.state.selected_tool == Tool.SELECT
+
+    # User enters class name -> registers class and activates POLYGON
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **kw: ("drone", True))
+    assert win.select_tool_with_guard(Tool.POLYGON) is True
+    assert win.state_manager.state.selected_tool == Tool.POLYGON
+    assert 0 in win.project.class_names
+    assert win.project.class_names[0] == "drone"
+    assert win.canvas._selected_class_id == 0
+
+
+def test_auto_annotate_dialog_redesign_controls_and_split_bar(qtbot, tmp_path: Path):
+    from src.gui.dialogs.auto_annotate_dialog import AutoAnnotateDialog
+
+    files = [tmp_path / f"img_{i}.jpg" for i in range(4)]
+    dlg = AutoAnnotateDialog(
+        grounding_model=None,
+        sam_model=None,
+        model_ctrl=None,
+        batch_mode=True,
+        image_files=files,
+        project_class_names={0: "car"},
+    )
+    qtbot.addWidget(dlg)
+
+    assert dlg.is_batch_mode() is True
+    assert dlg.split_group.isChecked() is True
+    assert dlg.box_threshold.value() == 25
+    assert dlg.text_threshold.value() == 25
+    assert dlg.nms_threshold.value() == 50
+    assert dlg.iou_threshold.value() == 50
+    assert dlg.sam_alignment_iou_threshold.value() == 10
+    assert dlg.sam_confidence_threshold.value() == 25
+    assert dlg.get_box_threshold() == 0.25
+
+    dlg._apply_split_preset(70, 20, 10)
+    assert (dlg.split_train.value(), dlg.split_val.value(), dlg.split_test.value()) == (70, 20, 10)
+    assert "100%" in dlg.split_sum_label.text()
+    assert dlg._split_bar._train == 70
+    assert dlg._split_bar._val == 20
+    assert dlg._split_bar._test == 10
+

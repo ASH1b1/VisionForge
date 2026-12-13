@@ -65,6 +65,7 @@ class CanvasWidget(QWidget):
     sam_confirm_requested = Signal()
     import_requested = Signal()
     paths_dropped = Signal(str, list)  # kind, list[Path]
+    class_required_for_tool = Signal(str)  # "rectangle" | "polygon"
 
     CLASS_COLORS = list(CLASS_PALETTE_RGB)
 
@@ -969,6 +970,9 @@ class CanvasWidget(QWidget):
     def _handle_rectangle_press(self, pos: QPointF):
         if not self._image_rect.contains(pos):
             return
+        if self._selected_class_id is None:
+            self.class_required_for_tool.emit(Tool.RECTANGLE.value)
+            return
         self._creating = True
         self._create_start_pos = pos
         self._create_current_pos = pos
@@ -1000,6 +1004,9 @@ class CanvasWidget(QWidget):
         ann_id = self._find_annotation_at(pos)
         if ann_id is not None and not self._polygon_vertices:
             self.annotation_selected.emit(ann_id)
+            return
+        if self._selected_class_id is None and not self._polygon_vertices:
+            self.class_required_for_tool.emit(Tool.POLYGON.value)
             return
         norm_x, norm_y = self._canvas_to_image_coords(pos)
         self._polygon_vertices.append((norm_x, norm_y))

@@ -119,7 +119,11 @@ class ShortcutManager(QObject):
 
     def _select_tool(self, tool: Tool):
         """选择工具"""
-        self.window.state_manager.set_tool(tool)
+        guard = getattr(self.window, "select_tool_with_guard", None)
+        if callable(guard):
+            guard(tool)
+        else:
+            self.window.state_manager.set_tool(tool)
 
     def _sam_click_ctrl(self):
         return getattr(self.window, "sam_click_ctrl", None)

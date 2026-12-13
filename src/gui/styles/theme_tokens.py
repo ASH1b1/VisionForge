@@ -1,6 +1,7 @@
 """Warm archival-paper design tokens for VisionForge."""
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Tuple
 
 # Surface & Paper Palette
@@ -63,3 +64,18 @@ def class_color_hex(class_id: int | None) -> str:
     """Return hex color string for a class ID."""
     r, g, b = class_color_rgb(class_id)
     return f"#{r:02X}{g:02X}{b:02X}"
+
+
+def load_archival_stylesheet(
+    root: Path,
+    stylesheet_relpath: str = "src/gui/styles/archival_paper.qss",
+) -> str:
+    """Load archival_paper.qss and resolve resource URLs against project root."""
+    style_path = root / stylesheet_relpath
+    if not style_path.exists():
+        style_path = root / "src" / "gui" / "styles" / "archival_paper.qss"
+    if not style_path.exists():
+        return ""
+    text = style_path.read_text(encoding="utf-8")
+    check_url = (root / "src" / "gui" / "resources" / "check_white.png").resolve().as_posix()
+    return text.replace("__CHECK_WHITE_URL__", check_url)
