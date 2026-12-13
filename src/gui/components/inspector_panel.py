@@ -1,216 +1,514 @@
+"""Right-side editorial inspector: brand header, unified TOOLS, annotation index, dataset split."""
+from __future__ import annotations
+
+from typing import Dict, Optional
+
+from PySide6.QtCore import QItemSelectionModel, QSize, Qt, Signal
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel,
-    QListWidget, QListWidgetItem, QFormLayout, QComboBox, QPushButton,
-    QMessageBox, QSizePolicy, QFrame, QApplication
+    QApplication,
+    QComboBox,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QListWidget,
+    QListWidgetItem,
+    QMenu,
+    QPushButton,
+    QSizePolicy,
+    QStackedWidget,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
 )
-from PySide6.QtCore import Qt, Signal, QItemSelectionModel
-from typing import Optional
+
+from ..styles.theme_tokens import (
+    ACCENT_CINNABAR,
+    ACCENT_JADE,
+    BADGE_TEST,
+    BG_CARD,
+    BG_PAPER,
+    BG_PAPER_ACTIVE,
+    BG_PAPER_HOVER,
+    BORDER_HAIRLINE,
+    FONT_MONO,
+    FONT_SERIF,
+    INK_MUTED,
+    INK_PRIMARY,
+    INK_SECONDARY,
+    class_color_rgb,
+)
+from ..utils.ui_icons import make_color_dot_icon, make_icon
+
+
+class _AnnotationIndexRow(QWidget):
+    """Editorial annotation row: dot + index·class·conf + mono bbox + eye button."""
+
+    visibility_clicked = Signal(int, bool)  # ann_id, new_visible
+
+    def __init__(
+        self,
+        *,
+        row_num: int,
+        ann,
+        class_name: str,
+        parent: QWidget | None = None,
+    ):
+        super().__init__(parent)
+        self._ann_id = int(ann.id)
+        self._visible = bool(getattr(ann, "visible", True))
+        self.setStyleSheet("background: transparent;")
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(6, 3, 2, 3)
+        layout.setSpacing(5)
+
+        dot = QLabel(self)
+        dot.setPixmap(make_color_dot_icon(class_color_rgb(ann.class_id), 8).pixmap(10, 10))
+        dot.setFixedSize(10, 10)
+        dot.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        layout.addWidget(dot)
+
+        conf = float(getattr(ann, "confidence", 1.0))
+        title_lbl = QLabel(f"{row_num:02d} · {class_name} · {conf:.2f}", self)
+        title_lbl.setStyleSheet(
+            f"color: {INK_PRIMARY if self._visible else INK_MUTED}; font-size: 11.5px; font-weight: 500;"
+        )
+        title_lbl.setMinimumWidth(68)
+        title_lbl.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        layout.addWidget(title_lbl, stretch=1)
+
+        try:
+            x, y, w, h = ann.bbox
+            bbox_str = f"[{x:.2f},{y:.2f},{w:.2f},{h:.2f}]"
+        except (TypeError, ValueError, AttributeError):
+            bbox_str = "[-,-,-,-]"
+
+        coords_lbl = QLabel(bbox_str, self)
+        coords_lbl.setStyleSheet(
+            f"color: {INK_SECONDARY if self._visible else INK_MUTED}; "
+            f"font-family: {FONT_MONO}; font-size: 10px;"
+        )
+        coords_lbl.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        layout.addWidget(coords_lbl)
+
+        self.eye_btn = QToolButton(self)
+        self.eye_btn.setFixedSize(22, 22)
+        self.eye_btn.setCursor(Qt.PointingHandCursor)
+        self.eye_btn.setStyleSheet(
+            f"""
+            QToolButton {{
+                background: transparent;
+                border: none;
+                border-radius: 4px;
+            }}
+            QToolButton:hover {{
+                background-color: {BG_PAPER_HOVER};
+            }}
+            """
+        )
+        self._sync_eye_icon()
+        self.eye_btn.clicked.connect(self._on_eye_clicked)
+        layout.addWidget(self.eye_btn)
+
+    def _sync_eye_icon(self) -> None:
+        if self._visible:
+            self.eye_btn.setIcon(make_icon("eye_open", INK_SECONDARY, 14))
+            self.eye_btn.setToolTip("隐藏该标注")
+        else:
+            self.eye_btn.setIcon(make_icon("eye_off", INK_MUTED, 14))
+            self.eye_btn.setToolTip("显示该标注")
+
+    def _on_eye_clicked(self) -> None:
+        self._visible = not self._visible
+        self._sync_eye_icon()
+        self.visibility_clicked.emit(self._ann_id, self._visible)
 
 
 class InspectorPanel(QWidget):
-    """右侧面板 - 属性、标注列表"""
+    """右侧面板 - 品牌抬头、统一工具区、出版物标注目录与数据集划分"""
 
-    # Signals
-    annotation_selected = Signal(object)  # Annotation or None
-    annotation_deleted = Signal(int)  # annotation_id
-    class_changed = Signal(int, int)  # annotation_id, new_class
-    select_all_requested = Signal()  # request select all in main window
-    invert_selection_requested = Signal()  # request invert selection in main window
-    batch_delete_requested = Signal(set)  # set of annotation_ids
-    multi_selection_changed = Signal(set)  # set of annotation_ids
+    # Existing signals
+    annotation_selected = Signal(object)      # Annotation or None
+    annotation_deleted = Signal(int)          # annotation_id
+    class_changed = Signal(int, int)          # annotation_id, new_class
+    select_all_requested = Signal()
+    invert_selection_requested = Signal()
+    batch_delete_requested = Signal(set)      # set of annotation_ids
+    multi_selection_changed = Signal(set)     # set of annotation_ids
+
+    # New editorial inspector signals
+    tool_selected = Signal(str)               # tool value ("select", "rectangle", "polygon", "sam_click")
+    format_tool_info_requested = Signal(str)  # "obb" | "pose"
+    visibility_toggled = Signal(int, bool)    # ann_id, visible
+    sam_commit_requested = Signal()
+
+    TOOL_SPECS = (
+        ("select", "选择", "tool_select", "选择工具 (V)"),
+        ("rectangle", "矩形", "tool_rect", "矩形标注 (R)"),
+        ("polygon", "多边形", "tool_polygon", "多边形标注 (P)"),
+        ("sam_click", "SAM3", "tool_sam3", "SAM3 交互式点选 (A)"),
+        ("obb", "OBB", "tool_obb", "旋转目标框 (支持 YOLO-OBB 导入/导出与渲染)"),
+        ("pose", "Pose", "tool_pose", "姿态关键点 (支持 YOLO-Pose / COCO Keypoints 导入/导出与渲染)"),
+    )
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.setObjectName("inspectorPanel")
+        self.setMinimumWidth(255)
+        self.setMaximumWidth(390)
         self._current_annotation = None
+        self._class_names: Dict[int, str] = {}
+        self._selected_tool = "select"
+        self._image_size_str = "—"
+        self._ann_count = 0
+        self._tool_buttons: Dict[str, QToolButton] = {}
         self._setup_ui()
         self._connect_signals()
 
-    def _setup_ui(self):
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(4, 4, 4, 4)
-        layout.setSpacing(4)
+    def _setup_ui(self) -> None:
+        self.setStyleSheet(
+            f"""
+            QWidget#inspectorPanel {{
+                background-color: {BG_PAPER};
+                border-left: 1px solid {BORDER_HAIRLINE};
+            }}
+            QLabel#brandTitle {{
+                font-family: {FONT_SERIF};
+                font-size: 24px;
+                font-weight: 700;
+                color: {INK_PRIMARY};
+                background: transparent;
+            }}
+            QLabel#brandSub {{
+                font-size: 11.5px;
+                color: {INK_SECONDARY};
+                background: transparent;
+            }}
+            QLabel#inspectorSection {{
+                font-size: 11.5px;
+                font-weight: 600;
+                color: {INK_SECONDARY};
+                letter-spacing: 0.03em;
+                background: transparent;
+            }}
+            QLabel#metaLine {{
+                font-size: 11.5px;
+                color: {INK_SECONDARY};
+                background: transparent;
+            }}
+            QToolButton#inspectorToolBtn {{
+                background: transparent;
+                border: none;
+                border-bottom: 2px solid transparent;
+                border-radius: 4px;
+                padding: 4px 2px;
+                color: {INK_SECONDARY};
+                font-size: 11px;
+                font-weight: 500;
+            }}
+            QToolButton#inspectorToolBtn:hover {{
+                background-color: {BG_PAPER_HOVER};
+                color: {INK_PRIMARY};
+            }}
+            QToolButton#inspectorToolBtn[active="true"] {{
+                color: {INK_PRIMARY};
+                font-weight: 700;
+                border-bottom: 2px solid {ACCENT_CINNABAR};
+            }}
+            QFrame#hairline {{
+                background-color: {BORDER_HAIRLINE};
+                max-height: 1px;
+                min-height: 1px;
+                border: none;
+            }}
+            """
+        )
 
-        # Properties Section
-        layout.addWidget(QLabel("▼ 属性"))
-        self.props_form = QWidget()
-        props_layout = QFormLayout(self.props_form)
-        props_layout.setContentsMargins(0, 0, 0, 0)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(14, 12, 14, 12)
+        root.setSpacing(10)
 
+        # ==================== 1. Brand Header ====================
+        brand_title = QLabel("VisionForge", self)
+        brand_title.setObjectName("brandTitle")
+        root.addWidget(brand_title)
+
+        brand_sub = QLabel("视觉工坊 · AI 辅助标注工作台", self)
+        brand_sub.setObjectName("brandSub")
+        root.addWidget(brand_sub)
+        root.addWidget(self._make_hairline())
+
+        # ==================== 2. TOOLS ====================
+        tools_header = QLabel("工具 / TOOLS", self)
+        tools_header.setObjectName("inspectorSection")
+        root.addWidget(tools_header)
+
+        tools_row = QHBoxLayout()
+        tools_row.setContentsMargins(0, 0, 0, 0)
+        tools_row.setSpacing(2)
+        for key, label, icon_name, tip in self.TOOL_SPECS:
+            btn = QToolButton(self)
+            btn.setObjectName("inspectorToolBtn")
+            btn.setText(label)
+            btn.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
+            btn.setIconSize(QSize(18, 18))
+            btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            btn.setFixedHeight(48)
+            btn.setToolTip(tip)
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.setProperty("iconName", icon_name)
+            btn.clicked.connect(lambda _c=False, k=key: self._on_tool_btn_clicked(k))
+            tools_row.addWidget(btn)
+            self._tool_buttons[key] = btn
+        root.addLayout(tools_row)
+
+        # Conditional SAM3 commit prompt bar
+        self._sam_bar = QFrame(self)
+        self._sam_bar.setStyleSheet(
+            f"background-color: {BG_CARD}; border: 1px solid {BORDER_HAIRLINE}; border-radius: 6px;"
+        )
+        sam_layout = QHBoxLayout(self._sam_bar)
+        sam_layout.setContentsMargins(8, 5, 8, 5)
+        sam_layout.setSpacing(6)
+        sam_hint = QLabel("SAM3 预览就绪 (Enter)", self._sam_bar)
+        sam_hint.setStyleSheet(f"border: none; color: {ACCENT_JADE}; font-size: 11px; font-weight: 600;")
+        sam_layout.addWidget(sam_hint, stretch=1)
+        self._sam_commit_btn = QPushButton("确认分割", self._sam_bar)
+        self._sam_commit_btn.setProperty("role", "accent-jade")
+        self._sam_commit_btn.setFixedHeight(24)
+        self._sam_commit_btn.setCursor(Qt.PointingHandCursor)
+        self._sam_commit_btn.clicked.connect(self.sam_commit_requested.emit)
+        sam_layout.addWidget(self._sam_commit_btn)
+        self._sam_bar.setVisible(False)
+        root.addWidget(self._sam_bar)
+
+        self.meta_label = QLabel("尺寸 — · 标注数 0", self)
+        self.meta_label.setObjectName("metaLine")
+        root.addWidget(self.meta_label)
+        root.addWidget(self._make_hairline())
+
+        # Hidden compatibility widgets (used by legacy setters if queried)
         self.file_label = QLabel("-")
         self.split_label = QLabel("-")
         self.size_label = QLabel("-")
-        self.count_label = QLabel("-")
-
-        props_layout.addRow("文件:", self.file_label)
-        props_layout.addRow("数据集:", self.split_label)
-        props_layout.addRow("尺寸:", self.size_label)
-        props_layout.addRow("标注数:", self.count_label)
-
-        layout.addWidget(self.props_form)
-
-        # Selected Object Section
-        layout.addWidget(QLabel("▼ 已选择"))
-        self.selected_widget = QWidget()
-        selected_layout = QFormLayout(self.selected_widget)
-        selected_layout.setContentsMargins(0, 0, 0, 0)
-
-        self.class_combo = QComboBox()
-        self.class_combo.currentIndexChanged.connect(self._on_class_changed)
-
+        self.count_label = QLabel("0")
         self.conf_label = QLabel("-")
         self.bbox_label = QLabel("-")
+        self.class_combo = QComboBox()
+        self.class_combo.currentIndexChanged.connect(self._on_class_changed)
+        for hidden_w in (
+            self.file_label,
+            self.split_label,
+            self.size_label,
+            self.count_label,
+            self.conf_label,
+            self.bbox_label,
+            self.class_combo,
+        ):
+            hidden_w.setVisible(False)
 
-        selected_layout.addRow("类别:", self.class_combo)
-        selected_layout.addRow("置信度:", self.conf_label)
-        selected_layout.addRow("边界框:", self.bbox_label)
+        # ==================== 3. ANNOTATION INDEX ====================
+        index_header = QLabel("标注目录 / ANNOTATION INDEX", self)
+        index_header.setObjectName("inspectorSection")
+        root.addWidget(index_header)
 
-        layout.addWidget(self.selected_widget)
+        self._ann_stack = QStackedWidget(self)
 
-        # Annotations List Section
-        layout.addWidget(QLabel("▼ 标注列表"))
-        self.annotation_list = QListWidget()
+        ann_empty = QWidget(self._ann_stack)
+        ae_layout = QVBoxLayout(ann_empty)
+        ae_layout.setAlignment(Qt.AlignCenter)
+        ae_lbl = QLabel("暂无标注对象", ann_empty)
+        ae_lbl.setStyleSheet(f"color: {INK_MUTED}; font-size: 12px; background: transparent;")
+        ae_layout.addWidget(ae_lbl)
+        self._ann_stack.addWidget(ann_empty)
+
+        self.annotation_list = QListWidget(self._ann_stack)
         self.annotation_list.setSelectionMode(QListWidget.ExtendedSelection)
+        self.annotation_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.annotation_list.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.annotation_list.customContextMenuRequested.connect(self._on_list_context_menu)
         self.annotation_list.itemClicked.connect(self._on_list_item_clicked)
         self.annotation_list.itemDoubleClicked.connect(self._on_list_item_double_clicked)
-        layout.addWidget(self.annotation_list)
-
-        # ── Dataset Split Stats ──────────────────────────────────────────────
-        split_header = QLabel("▼ 数据集划分")
-        layout.addWidget(split_header)
-
-        split_stats_frame = QFrame()
-        split_stats_frame.setFrameShape(QFrame.StyledPanel)
-        split_stats_layout = QHBoxLayout(split_stats_frame)
-        split_stats_layout.setContentsMargins(4, 2, 4, 2)
-        split_stats_layout.setSpacing(0)
-
-        # Train cell
-        self._split_train_label = QLabel("Train: -")
-        self._split_train_label.setAlignment(Qt.AlignCenter)
-        self._split_train_label.setStyleSheet(
-            "color: #4CAF50; font-weight: bold; padding: 2px 6px;"
+        self.annotation_list.setStyleSheet(
+            f"""
+            QListWidget::item {{
+                border-radius: 5px;
+                border-bottom: 1px solid #EAE4D7;
+            }}
+            QListWidget::item:selected {{
+                background-color: {BG_PAPER_ACTIVE};
+            }}
+            """
         )
-        split_stats_layout.addWidget(self._split_train_label)
+        self._ann_stack.addWidget(self.annotation_list)
+        root.addWidget(self._ann_stack, stretch=1)
 
-        # separator
-        sep1 = QLabel("|")
-        sep1.setAlignment(Qt.AlignCenter)
-        sep1.setStyleSheet("color: #555; padding: 0 2px;")
-        split_stats_layout.addWidget(sep1)
+        root.addWidget(self._make_hairline())
 
-        # Val cell
-        self._split_val_label = QLabel("Val: -")
-        self._split_val_label.setAlignment(Qt.AlignCenter)
-        self._split_val_label.setStyleSheet(
-            "color: #2196F3; font-weight: bold; padding: 2px 6px;"
-        )
-        split_stats_layout.addWidget(self._split_val_label)
+        # ==================== 4. DATASET SPLIT & BATCH ====================
+        split_header = QLabel("数据集划分 / DATASET SPLIT", self)
+        split_header.setObjectName("inspectorSection")
+        root.addWidget(split_header)
 
-        # separator
-        sep2 = QLabel("|")
-        sep2.setAlignment(Qt.AlignCenter)
-        sep2.setStyleSheet("color: #555; padding: 0 2px;")
-        split_stats_layout.addWidget(sep2)
+        pills_row = QHBoxLayout()
+        pills_row.setSpacing(6)
+        self._split_train_label = self._make_split_pill("Train: 0", ACCENT_JADE)
+        self._split_val_label = self._make_split_pill("Val: 0", ACCENT_CINNABAR)
+        self._split_test_label = self._make_split_pill("Test: 0", BADGE_TEST)
+        pills_row.addWidget(self._split_train_label, stretch=1)
+        pills_row.addWidget(self._split_val_label, stretch=1)
+        pills_row.addWidget(self._split_test_label, stretch=1)
+        root.addLayout(pills_row)
 
-        # Test cell
-        self._split_test_label = QLabel("Test: -")
-        self._split_test_label.setAlignment(Qt.AlignCenter)
-        self._split_test_label.setStyleSheet(
-            "color: #FF9800; font-weight: bold; padding: 2px 6px;"
-        )
-        split_stats_layout.addWidget(self._split_test_label)
+        action_row = QHBoxLayout()
+        action_row.setSpacing(6)
+        self.select_all_btn = QPushButton("全选", self)
+        self.invert_btn = QPushButton("反选", self)
+        self.delete_btn = QPushButton("删除", self)
+        self.delete_btn.setProperty("role", "secondary")
+        for btn in (self.select_all_btn, self.invert_btn, self.delete_btn):
+            btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            btn.setFixedHeight(30)
+            btn.setCursor(Qt.PointingHandCursor)
+            action_row.addWidget(btn)
 
-        layout.addWidget(split_stats_frame)
-        self._split_stats_frame = split_stats_frame
-        # ────────────────────────────────────────────────────────────────────
-
-        # List Actions - 包含全选、反选、删除按钮，大小相同
-        list_action_layout = QHBoxLayout()
-        list_action_layout.setSpacing(4)
-        
-        self.select_all_btn = QPushButton("全选")
-        self.select_all_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.select_all_btn.clicked.connect(self._on_select_all)
-        
-        self.invert_btn = QPushButton("反选")
-        self.invert_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.invert_btn.clicked.connect(self._on_invert)
-        
-        self.delete_btn = QPushButton("删除")
-        self.delete_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.delete_btn.clicked.connect(self._on_delete_clicked)
-        self.delete_btn.setEnabled(True)
-        
-        list_action_layout.addWidget(self.select_all_btn)
-        list_action_layout.addWidget(self.invert_btn)
-        list_action_layout.addWidget(self.delete_btn)
-        layout.addLayout(list_action_layout)
+        root.addLayout(action_row)
 
-    def _connect_signals(self):
-        """连接信号"""
-        # List selection changed
+        self.set_selected_tool("select")
+
+    def _make_hairline(self) -> QFrame:
+        line = QFrame(self)
+        line.setObjectName("hairline")
+        line.setFrameShape(QFrame.HLine)
+        return line
+
+    def _make_split_pill(self, text: str, bg_hex: str) -> QLabel:
+        lbl = QLabel(text, self)
+        lbl.setAlignment(Qt.AlignCenter)
+        lbl.setFixedHeight(24)
+        lbl.setStyleSheet(
+            f"""
+            background-color: {bg_hex};
+            color: #FFFFFF;
+            border-radius: 5px;
+            font-size: 11px;
+            font-weight: 600;
+            padding: 0 6px;
+            """
+        )
+        return lbl
+
+    def _connect_signals(self) -> None:
         self.annotation_list.itemSelectionChanged.connect(self._on_list_selection_changed)
 
-    def set_class_names(self, class_names: dict):
-        """设置类别名称列表"""
-        self.class_combo.clear()
-        for class_id, name in class_names.items():
-            self.class_combo.addItem(name, class_id)
+    # ==================== Tool Controls ====================
 
-    def set_class_options(self, class_names: list):
-        """设置类别选项"""
+    def _on_tool_btn_clicked(self, key: str) -> None:
+        if key in ("obb", "pose"):
+            self.format_tool_info_requested.emit(key)
+            return
+        self.set_selected_tool(key)
+        self.tool_selected.emit(key)
+
+    def set_selected_tool(self, tool_name: str) -> None:
+        self._selected_tool = tool_name
+        for key, btn in self._tool_buttons.items():
+            is_active = key == tool_name
+            btn.setProperty("active", "true" if is_active else "false")
+            icon_name = btn.property("iconName") or "tool_select"
+            color = ACCENT_CINNABAR if is_active else INK_PRIMARY
+            btn.setIcon(make_icon(icon_name, color, 18))
+            btn.style().unpolish(btn)
+            btn.style().polish(btn)
+
+    def set_tools_enabled(self, enabled: bool) -> None:
+        for key, btn in self._tool_buttons.items():
+            if key in ("obb", "pose"):
+                btn.setEnabled(True)
+            else:
+                btn.setEnabled(enabled)
+
+    def set_sam_commit_available(self, available: bool) -> None:
+        self._sam_bar.setVisible(bool(available))
+
+    # ==================== Public Data Sync ====================
+
+    def set_class_names(self, class_names: dict) -> None:
+        self._class_names = dict(class_names or {})
+        self.class_combo.blockSignals(True)
+        self.class_combo.clear()
+        for class_id, name in self._class_names.items():
+            self.class_combo.addItem(name, class_id)
+        self.class_combo.blockSignals(False)
+
+    def set_class_options(self, class_names: list) -> None:
+        self._class_names = {idx: name for idx, name in enumerate(class_names)}
+        self.class_combo.blockSignals(True)
         self.class_combo.clear()
         for idx, name in enumerate(class_names):
             self.class_combo.addItem(name, idx)
+        self.class_combo.blockSignals(False)
 
-    def update_properties(self, file_info: dict):
-        """更新属性显示"""
-        self.file_label.setText(file_info.get('file', '-'))
-        self.split_label.setText(file_info.get('split', '-'))
-        self.size_label.setText(file_info.get('size', '-'))
-        self.count_label.setText(str(file_info.get('count', 0)))
+    def update_properties(self, file_info: dict) -> None:
+        self.file_label.setText(file_info.get("file", "-"))
+        self.split_label.setText(file_info.get("split", "-"))
+        raw_size = file_info.get("size", "-")
+        self._image_size_str = raw_size.replace("x", "×") if raw_size not in ("-", "", None) else "—"
+        self._ann_count = int(file_info.get("count", 0))
+        self.size_label.setText(raw_size)
+        self.count_label.setText(str(self._ann_count))
+        self.meta_label.setText(f"尺寸 {self._image_size_str} · 标注数 {self._ann_count}")
 
-    def update_annotation_list(self, annotations: list, class_names: dict = None):
-        """更新标注列表"""
+    def update_annotation_list(self, annotations: list, class_names: dict = None) -> None:
+        if class_names is not None:
+            self._class_names = dict(class_names)
+        self.annotation_list.blockSignals(True)
         self.annotation_list.clear()
-        for ann in annotations:
-            if class_names:
-                class_name = class_names.get(ann.class_id, f"Class {ann.class_id}")
-            else:
-                class_name = f"Class {ann.class_id}"
 
-            try:
-                if hasattr(ann, 'bbox') and ann.bbox is not None:
-                    x, y, w, h = ann.bbox
-                else:
-                    x = y = w = h = 0.0
-            except (TypeError, ValueError) as e:
-                # Handle malformed bbox
-                x = y = w = h = 0.0
+        if not annotations:
+            self._ann_stack.setCurrentIndex(0)
+            self.annotation_list.blockSignals(False)
+            return
 
-            item_text = f"{class_name} [{ann.id}] ({x:.2f}, {y:.2f}, {w:.2f}, {h:.2f})"
-            item = QListWidgetItem(item_text)
+        self._ann_stack.setCurrentIndex(1)
+        for idx, ann in enumerate(annotations):
+            cname = self._class_names.get(ann.class_id, f"Class {ann.class_id}")
+            item = QListWidgetItem()
             item.setData(Qt.UserRole, ann)
+            item.setSizeHint(QSize(0, 32))
             self.annotation_list.addItem(item)
 
-    def set_selected_annotation(self, annotation):
-        """设置选中的标注"""
+            row_widget = _AnnotationIndexRow(
+                row_num=idx + 1,
+                ann=ann,
+                class_name=cname,
+                parent=self.annotation_list,
+            )
+            row_widget.visibility_clicked.connect(self.visibility_toggled.emit)
+            self.annotation_list.setItemWidget(item, row_widget)
+
+        self.annotation_list.blockSignals(False)
+
+    def set_selected_annotation(self, annotation) -> None:
         self._current_annotation = annotation
-        # 删除按钮始终启用（如果列表有选中项或画布有选中）
-        # 由外部控制启用状态
-        self.delete_btn.setEnabled(annotation is not None or len(self.annotation_list.selectedItems()) > 0 or bool(self.annotation_list.count()))
+        self.delete_btn.setEnabled(
+            annotation is not None
+            or len(self.annotation_list.selectedItems()) > 0
+            or bool(self.annotation_list.count())
+        )
 
         if annotation is None:
             self.conf_label.setText("-")
             self.bbox_label.setText("-")
-            # Clear list selection
             self.annotation_list.clearSelection()
             return
 
-        # Update selected info
         self.conf_label.setText(f"{annotation.confidence:.3f}")
         try:
-            if hasattr(annotation, 'bbox') and annotation.bbox is not None:
+            if hasattr(annotation, "bbox") and annotation.bbox is not None:
                 x, y, w, h = annotation.bbox
                 self.bbox_label.setText(f"({x:.3f}, {y:.3f}, {w:.3f}, {h:.3f})")
             else:
@@ -218,25 +516,21 @@ class InspectorPanel(QWidget):
         except (TypeError, ValueError):
             self.bbox_label.setText("(invalid)")
 
-        # Update class combo - handle missing class_id gracefully
         class_id = annotation.class_id
-        class_found = False
         self.class_combo.blockSignals(True)
         try:
+            found = False
             for i in range(self.class_combo.count()):
                 if self.class_combo.itemData(i) == class_id:
                     self.class_combo.setCurrentIndex(i)
-                    class_found = True
+                    found = True
                     break
-
-            # If class not found in combo, add it temporarily
-            if not class_found:
+            if not found:
                 self.class_combo.addItem(f"Class {class_id}", class_id)
                 self.class_combo.setCurrentIndex(self.class_combo.count() - 1)
         finally:
             self.class_combo.blockSignals(False)
 
-        # Highlight in list
         for i in range(self.annotation_list.count()):
             item = self.annotation_list.item(i)
             ann = item.data(Qt.UserRole)
@@ -244,46 +538,15 @@ class InspectorPanel(QWidget):
                 self.annotation_list.setCurrentItem(item, QItemSelectionModel.NoUpdate)
                 break
 
-    def _on_list_item_clicked(self, item: QListWidgetItem):
-        """列表项点击"""
-        ann = item.data(Qt.UserRole)
-        if ann:
-            # 检查是否按住 Shift 或 Ctrl
-            modifiers = QApplication.keyboardModifiers()
-            if modifiers & (Qt.ShiftModifier | Qt.ControlModifier):
-                # 多选模式：收集所有选中项 ID，发送 multi_selection_changed
-                self._emit_multi_selection()
-            else:
-                # 单选模式：发送 annotation_selected
-                self.annotation_selected.emit(ann)
-    
-    def _on_list_item_double_clicked(self, item: QListWidgetItem):
-        """列表项双击 — 切换选中状态并同步"""
-        if item.isSelected():
-            item.setSelected(False)
-        else:
-            item.setSelected(True)
-        self._emit_multi_selection()
-    
-    def _on_select_all(self):
-        """全选按钮点击"""
-        self.select_all_requested.emit()
-    
-    def _on_invert(self):
-        """反选按钮点击"""
-        self.invert_selection_requested.emit()
-
-    def clear_detail_view(self):
-        """清空详情面板，不改变列表选择状态（用于多选/全选场景）"""
+    def clear_detail_view(self) -> None:
         self._current_annotation = None
-        self.conf_label.setText('-')
-        self.bbox_label.setText('-')
+        self.conf_label.setText("-")
+        self.bbox_label.setText("-")
         self.class_combo.blockSignals(True)
         self.class_combo.setCurrentIndex(-1)
         self.class_combo.blockSignals(False)
 
-    def sync_list_selection(self, selected_ids: set):
-        """同步列表选中状态（从 AnnotationState 到 QListWidget）"""
+    def sync_list_selection(self, selected_ids: set) -> None:
         self.annotation_list.blockSignals(True)
         try:
             for i in range(self.annotation_list.count()):
@@ -293,8 +556,45 @@ class InspectorPanel(QWidget):
         finally:
             self.annotation_list.blockSignals(False)
 
-    def _on_list_selection_changed(self):
-        """列表选择改变 — 多选时更新当前标注但不改变 AnnotationState"""
+    def update_split_stats(self, train: int, val: int, test: int) -> None:
+        if train < 0:
+            self._split_train_label.setText("Train: 0")
+            self._split_val_label.setText("Val: 0")
+            self._split_test_label.setText("Test: 0")
+        else:
+            self._split_train_label.setText(f"Train: {train}")
+            self._split_val_label.setText(f"Val: {val}")
+            self._split_test_label.setText(f"Test: {test}")
+
+    def clear(self) -> None:
+        self.file_label.setText("-")
+        self.split_label.setText("-")
+        self.size_label.setText("-")
+        self.count_label.setText("0")
+        self._image_size_str = "—"
+        self._ann_count = 0
+        self.meta_label.setText("尺寸 — · 标注数 0")
+        self.annotation_list.clear()
+        self._ann_stack.setCurrentIndex(0)
+        self.set_selected_annotation(None)
+
+    # ==================== List Interactions ====================
+
+    def _on_list_item_clicked(self, item: QListWidgetItem) -> None:
+        ann = item.data(Qt.UserRole)
+        if not ann:
+            return
+        modifiers = QApplication.keyboardModifiers()
+        if modifiers & (Qt.ShiftModifier | Qt.ControlModifier):
+            self._emit_multi_selection()
+        else:
+            self.annotation_selected.emit(ann)
+
+    def _on_list_item_double_clicked(self, item: QListWidgetItem) -> None:
+        item.setSelected(not item.isSelected())
+        self._emit_multi_selection()
+
+    def _on_list_selection_changed(self) -> None:
         items = self.annotation_list.selectedItems()
         if items:
             ann = items[-1].data(Qt.UserRole)
@@ -303,65 +603,62 @@ class InspectorPanel(QWidget):
         else:
             self.set_selected_annotation(None)
 
-    def _on_class_changed(self, index: int):
-        """类别改变"""
-        if self._current_annotation is None or index < 0:
+    def _on_list_context_menu(self, pos) -> None:
+        item = self.annotation_list.itemAt(pos)
+        if item is None:
+            return
+        ann = item.data(Qt.UserRole)
+        if ann is None:
             return
 
+        menu = QMenu(self)
+        if self._class_names:
+            cls_menu = menu.addMenu("修改类别")
+            for cid, cname in sorted(self._class_names.items()):
+                act = cls_menu.addAction(make_color_dot_icon(class_color_rgb(cid), 8), cname)
+                act.setCheckable(True)
+                act.setChecked(cid == ann.class_id)
+                act.triggered.connect(
+                    lambda _c=False, aid=ann.id, target_cid=cid: self.class_changed.emit(aid, target_cid)
+                )
+        vis_label = "隐藏标注" if getattr(ann, "visible", True) else "显示标注"
+        menu.addAction(
+            vis_label,
+            lambda: self.visibility_toggled.emit(ann.id, not getattr(ann, "visible", True)),
+        )
+        menu.addSeparator()
+        menu.addAction("删除标注", self._on_delete_clicked)
+        menu.exec(self.annotation_list.mapToGlobal(pos))
+
+    def _on_class_changed(self, index: int) -> None:
+        if self._current_annotation is None or index < 0:
+            return
         new_class_id = self.class_combo.itemData(index)
         if new_class_id is not None and new_class_id != self._current_annotation.class_id:
             self._current_annotation.class_id = new_class_id
             self.class_changed.emit(self._current_annotation.id, new_class_id)
 
-    def _on_delete_clicked(self):
-        """删除按钮点击 - 支持列表多选批量删除"""
+    def _on_select_all(self) -> None:
+        self.select_all_requested.emit()
+
+    def _on_invert(self) -> None:
+        self.invert_selection_requested.emit()
+
+    def _on_delete_clicked(self) -> None:
         selected_items = self.annotation_list.selectedItems()
         if selected_items:
-            # 收集所有选中项 ID，批量删除
-            ids = set()
-            for item in selected_items:
-                ann = item.data(Qt.UserRole)
-                if ann:
-                    ids.add(ann.id)
+            ids = {item.data(Qt.UserRole).id for item in selected_items if item.data(Qt.UserRole)}
             if ids:
                 self.batch_delete_requested.emit(ids)
             self.annotation_list.clearSelection()
         elif self._current_annotation is not None:
-            # 从画布选中的单个标注删除
             self.annotation_deleted.emit(self._current_annotation.id)
         self.set_selected_annotation(None)
 
-    def _emit_multi_selection(self):
-        """发送多选变更信号"""
-        ids = set()
-        for item in self.annotation_list.selectedItems():
-            ann = item.data(Qt.UserRole)
-            if ann:
-                ids.add(ann.id)
+    def _emit_multi_selection(self) -> None:
+        ids = {
+            item.data(Qt.UserRole).id
+            for item in self.annotation_list.selectedItems()
+            if item.data(Qt.UserRole)
+        }
         self.multi_selection_changed.emit(ids)
-
-    def update_split_stats(self, train: int, val: int, test: int):
-        """更新数据集划分统计显示
-        
-        Args:
-            train: train 集图片数（-1 表示未设置）
-            val:   val   集图片数
-            test:  test  集图片数
-        """
-        if train < 0:
-            self._split_train_label.setText("Train: -")
-            self._split_val_label.setText("Val: -")
-            self._split_test_label.setText("Test: -")
-        else:
-            self._split_train_label.setText(f"Train: {train} 张")
-            self._split_val_label.setText(f"Val: {val} 张")
-            self._split_test_label.setText(f"Test: {test} 张")
-
-    def clear(self):
-        """清空显示"""
-        self.file_label.setText("-")
-        self.split_label.setText("-")
-        self.size_label.setText("-")
-        self.count_label.setText("0")
-        self.annotation_list.clear()
-        self.set_selected_annotation(None)

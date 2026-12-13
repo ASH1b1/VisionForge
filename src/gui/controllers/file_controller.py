@@ -36,8 +36,10 @@ class FileController(QObject):
         )
         if not path_str:
             return None
+        return self.open_video_path(Path(path_str), parent_widget=parent_widget)
 
-        path = Path(path_str)
+    def open_video_path(self, path: Path, parent_widget=None) -> Optional[Dict[str, Any]]:
+        """Open a known video file path without a file dialog."""
         cap = cv2.VideoCapture(str(path))
         if not cap.isOpened():
             QMessageBox.critical(parent_widget, "错误", f"无法打开视频: {path.name}")
@@ -77,8 +79,10 @@ class FileController(QObject):
         )
         if not dir_path:
             return None
+        return self.open_image_dir_path(Path(dir_path), parent_widget=parent_widget)
 
-        directory = Path(dir_path)
+    def open_image_dir_path(self, directory: Path, parent_widget=None) -> Optional[Dict[str, Any]]:
+        """Open a known directory of images without a folder dialog."""
         image_files: List[Path] = []
         seen: Set[str] = set()
 
@@ -101,13 +105,21 @@ class FileController(QObject):
             )
             return None
 
+        return self.open_image_files(sorted(image_files), directory=directory)
+
+    def open_image_files(
+        self, image_files: List[Path], directory: Optional[Path] = None
+    ) -> Optional[Dict[str, Any]]:
+        """Load an explicit list of image paths into ProjectDocument."""
+        files = sorted(image_files)
+        if not files:
+            return None
         self._project.replace_data(
-            image_files=sorted(image_files),
+            image_files=files,
             current_frame_index=0,
         )
-
         return {
-            "directory": directory,
+            "directory": directory or files[0].parent,
             "image_files": self._project.image_files,
         }
 
@@ -152,7 +164,10 @@ class FileController(QObject):
         )
         if not path_str:
             return False
-        path = Path(path_str)
+        return self.open_project_path(Path(path_str), parent_widget=parent_widget)
+
+    def open_project_path(self, path: Path, parent_widget=None) -> bool:
+        """Open a known .gsproj path without a file dialog."""
         if not path.exists():
             QMessageBox.critical(parent_widget, "错误", f"文件不存在: {path}")
             return False

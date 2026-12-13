@@ -20,6 +20,8 @@ class ProductConfig:
     feature_detect_mode: bool
     feature_mode_switcher: bool
     feature_product_branding: bool
+    icon_relpath: str = "assets/visionforge.ico"
+    app_icon_relpath: str = "src/gui/resources/app_icon.png"
 
     @property
     def export_tool_name(self) -> str:
@@ -43,11 +45,13 @@ _CONFIG = ProductConfig(
         </ul>
         <p><b>依赖:</b> PySide6, OpenCV, PyTorch, Transformers</p>
     """,
-    stylesheet_relpath="src/gui/styles/product_shell.qss",
+    stylesheet_relpath="src/gui/styles/archival_paper.qss",
     logo_filename="logo.png",
     feature_detect_mode=True,
     feature_mode_switcher=True,
     feature_product_branding=True,
+    icon_relpath="assets/visionforge.ico",
+    app_icon_relpath="src/gui/resources/app_icon.png",
 )
 
 

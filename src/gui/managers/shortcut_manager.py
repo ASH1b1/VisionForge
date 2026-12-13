@@ -254,7 +254,7 @@ class ShortcutManager(QObject):
 
     def _reset_view(self):
         """重置视图"""
-        self.window.canvas.set_zoom(1.0)
+        self.window._set_zoom(1.0)
 
     def _zoom_in(self):
         """放大"""

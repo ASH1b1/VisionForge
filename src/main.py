@@ -36,17 +36,29 @@ from src.product_config import get_product_config
 from src.gui.main_window import MainWindow
 
 
+def _set_windows_app_id():
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("VisionForge.Desktop.App")
+        except Exception:
+            pass
+
+
 def main():
+    _set_windows_app_id()
     cfg = get_product_config()
     app = QApplication(sys.argv)
     app.setApplicationName(cfg.app_name)
     app.setApplicationVersion(cfg.app_version)
     app.setOrganizationName(cfg.organization)
 
-    # 设置程序 logo
-    logo_path = project_root / cfg.logo_filename
-    if logo_path.exists():
-        app.setWindowIcon(QIcon(str(logo_path)))
+    # 设置程序 logo（优先多尺寸 .ico，回退应用 PNG / 根目录 logo.png）
+    for relpath in (cfg.icon_relpath, cfg.app_icon_relpath, cfg.logo_filename):
+        candidate = project_root / relpath
+        if candidate.exists():
+            app.setWindowIcon(QIcon(str(candidate)))
+            break
 
     window = MainWindow()
     window.show()
