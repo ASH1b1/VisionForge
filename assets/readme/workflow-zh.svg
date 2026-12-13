@@ -1,0 +1,143 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="1200" height="330" viewBox="0 0 1200 330"
+     role="img" aria-labelledby="title desc">
+  <title id="title">VisionForge 四步标注工作流</title>
+  <desc id="desc">展示 VisionForge 的四个核心步骤：01 提示或自定义 YOLO 预标、02 Detect 非破坏性预览调参、03 SAM3 交互精修与顶点编辑、04 划分数据集并导出多格式标签。</desc>
+
+  <!-- Container -->
+  <rect x="1" y="1" width="1198" height="328" rx="18" fill="#F5F2EB" stroke="#DDD7CB" stroke-width="2"/>
+
+  <!-- Header Row -->
+  <g transform="translate(44, 44)">
+    <text x="0" y="0"
+          font-family="'Cascadia Code', 'JetBrains Mono', ui-monospace, Consolas, monospace"
+          font-size="16" font-weight="600" letter-spacing="1.2" fill="#C83E2B">PIPELINE · 从原始图像到训练数据集</text>
+    <text x="1112" y="0" text-anchor="end"
+          font-family="'Cascadia Code', 'JetBrains Mono', ui-monospace, Consolas, monospace"
+          font-size="16" fill="#9A958A">.gsproj (schema v4) · 相对路径与撤销栈</text>
+  </g>
+
+  <!-- Connecting Arrows -->
+  <g stroke="#C9C1B2" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <line x1="302" y1="184" x2="328" y2="184"/>
+    <polyline points="320,177 328,184 320,191"/>
+
+    <line x1="588" y1="184" x2="614" y2="184"/>
+    <polyline points="606,177 614,184 606,191"/>
+
+    <line x1="874" y1="184" x2="900" y2="184"/>
+    <polyline points="892,177 900,184 892,191"/>
+  </g>
+
+  <!-- Stage 01 -->
+  <g id="stage-1" transform="translate(44, 72)">
+    <rect x="0" y="0" width="254" height="224" rx="12" fill="#FAF8F4" stroke="#DDD7CB" stroke-width="1.5"/>
+    <rect x="18" y="18" width="44" height="28" rx="6" fill="#F5E2DE"/>
+    <text x="29" y="38"
+          font-family="'Cascadia Code', 'JetBrains Mono', ui-monospace, Consolas, monospace"
+          font-size="18" font-weight="700" fill="#C83E2B">01</text>
+    <text x="74" y="38"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', sans-serif"
+          font-size="22" font-weight="700" fill="#18181B">提示 / 预标</text>
+
+    <line x1="18" y1="60" x2="236" y2="60" stroke="#EAE5DA" stroke-width="1.4"/>
+
+    <text x="18" y="92"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', sans-serif"
+          font-size="19" font-weight="600" fill="#18181B">GroundingDINO</text>
+    <text x="18" y="118"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', sans-serif"
+          font-size="18" fill="#6B6860">输入类别词自动出框</text>
+
+    <text x="18" y="156"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', sans-serif"
+          font-size="19" font-weight="600" fill="#18181B">自定义 YOLO ONNX</text>
+    <text x="18" y="182"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', sans-serif"
+          font-size="18" fill="#6B6860">加载私有权重封闭集预标</text>
+  </g>
+
+  <!-- Stage 02 -->
+  <g id="stage-2" transform="translate(330, 72)">
+    <rect x="0" y="0" width="254" height="224" rx="12" fill="#FAF8F4" stroke="#DDD7CB" stroke-width="1.5"/>
+    <rect x="18" y="18" width="44" height="28" rx="6" fill="#E6E1D7"/>
+    <text x="29" y="38"
+          font-family="'Cascadia Code', 'JetBrains Mono', ui-monospace, Consolas, monospace"
+          font-size="18" font-weight="700" fill="#18181B">02</text>
+    <text x="74" y="38"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', sans-serif"
+          font-size="22" font-weight="700" fill="#18181B">Detect 预览</text>
+
+    <line x1="18" y1="60" x2="236" y2="60" stroke="#EAE5DA" stroke-width="1.4"/>
+
+    <text x="18" y="92"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', sans-serif"
+          font-size="19" font-weight="600" fill="#18181B">非破坏性预览</text>
+    <text x="18" y="118"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', sans-serif"
+          font-size="18" fill="#6B6860">实时调节置信度阈值</text>
+
+    <text x="18" y="156"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', sans-serif"
+          font-size="19" font-weight="600" fill="#18181B">确认后转入标注</text>
+    <text x="18" y="182"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', sans-serif"
+          font-size="18" fill="#6B6860">避免污染已有工程数据</text>
+  </g>
+
+  <!-- Stage 03 -->
+  <g id="stage-3" transform="translate(616, 72)">
+    <rect x="0" y="0" width="254" height="224" rx="12" fill="#FAF8F4" stroke="#DDD7CB" stroke-width="1.5"/>
+    <rect x="18" y="18" width="44" height="28" rx="6" fill="#DDEBE3"/>
+    <text x="29" y="38"
+          font-family="'Cascadia Code', 'JetBrains Mono', ui-monospace, Consolas, monospace"
+          font-size="18" font-weight="700" fill="#2D6A4F">03</text>
+    <text x="74" y="38"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', sans-serif"
+          font-size="22" font-weight="700" fill="#18181B">SAM3 精修</text>
+
+    <line x1="18" y1="60" x2="236" y2="60" stroke="#EAE5DA" stroke-width="1.4"/>
+
+    <text x="18" y="92"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', sans-serif"
+          font-size="19" font-weight="600" fill="#18181B">框转多边形 + 点选</text>
+    <text x="18" y="118"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', sans-serif"
+          font-size="18" fill="#6B6860">正负点修正 · 退格撤销</text>
+
+    <text x="18" y="156"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', sans-serif"
+          font-size="19" font-weight="600" fill="#18181B">全任务手动编辑</text>
+    <text x="18" y="182"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', sans-serif"
+          font-size="18" fill="#6B6860">顶点拖拽 · OBB · Pose</text>
+  </g>
+
+  <!-- Stage 04 -->
+  <g id="stage-4" transform="translate(902, 72)">
+    <rect x="0" y="0" width="254" height="224" rx="12" fill="#FAF8F4" stroke="#DDD7CB" stroke-width="1.5"/>
+    <rect x="18" y="18" width="44" height="28" rx="6" fill="#DDEBE3"/>
+    <text x="29" y="38"
+          font-family="'Cascadia Code', 'JetBrains Mono', ui-monospace, Consolas, monospace"
+          font-size="18" font-weight="700" fill="#2D6A4F">04</text>
+    <text x="74" y="38"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', sans-serif"
+          font-size="22" font-weight="700" fill="#18181B">划分与导出</text>
+
+    <line x1="18" y1="60" x2="236" y2="60" stroke="#EAE5DA" stroke-width="1.4"/>
+
+    <text x="18" y="92"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', sans-serif"
+          font-size="19" font-weight="600" fill="#18181B">Train / Val / Test</text>
+    <text x="18" y="118"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', sans-serif"
+          font-size="18" fill="#6B6860">工程内直接完成数据集划分</text>
+
+    <text x="18" y="156"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', sans-serif"
+          font-size="19" font-weight="600" fill="#18181B">多格式一键导出</text>
+    <text x="18" y="182"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', sans-serif"
+          font-size="18" fill="#6B6860">YOLO · COCO · VOC · PNG</text>
+  </g>
+</svg>

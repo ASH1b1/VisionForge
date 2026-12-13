@@ -1,90 +1,79 @@
-<div align="center">
-  <p>
-    <a href="https://github.com/ASH1b1/VisionForge/" target="_blank">
-      <img alt="VisionForge" height="200px" src="./logo.png"></a>
-  </p>
-
-[简体中文](README.md) | [English](README_en.md)
-
-</div>
+<a id="top"></a>
 
 <p align="center">
-    <a href="./README_en.md"><img src="https://img.shields.io/badge/Version-v3.0.0--dev-blue.svg"></a>
-    <a href="./requirements.txt"><img src="https://img.shields.io/badge/Python-3.10+-aff.svg"></a>
-    <a href="./README_en.md"><img src="https://img.shields.io/badge/OS-Windows%2010%2F11-pink.svg"></a>
-    <a href="https://github.com/ASH1b1/VisionForge/issues"><img src="https://img.shields.io/github/issues/ASH1b1/VisionForge"></a>
+  <img src="./assets/readme/hero-en.svg" width="100%" alt="VisionForge: AI-assisted desktop vision annotation workbench for Windows with text-prompt detection, interactive SAM3 segmentation, and multi-format export">
 </p>
 
 <p align="center">
-  <img src="./assets/visionforge-annotated.png" alt="VisionForge main window: text-prompt detection and SAM3 segmentation" width="100%" />
+  <a href="README.md">简体中文</a> · <strong>English</strong>
+  &nbsp;&nbsp;|&nbsp;&nbsp;
+  <a href="#workflow--capabilities">Workflow</a> ·
+  <a href="#supported-tasks--formats">Tasks &amp; Formats</a> ·
+  <a href="#quick-start">Quick Start</a> ·
+  <a href="#model-weights--offline-paths">Model Weights</a> ·
+  <a href="#license">License</a> ·
+  <a href="https://github.com/ASH1b1/VisionForge/issues">Issues</a>
 </p>
-
-## 🥳 What's New
-
-- `2026-09-19`: v3.1 capabilities designed: interactive SAM point refinement, custom Ultralytics YOLO pre-labeling, YOLO-Pose / YOLO-OBB import-export, polygon vertex editing, and unified OpenMP environment bootstrap.
-- `2026-08-27`: WeChat article series published: "Goodbye LabelImg? Install this AI annotation tool with one command."
-- `2026-08-25`: Repository restructured as the standalone VisionForge product repo.
-
-## Introduction
-
-**VisionForge** is a Windows desktop application for AI-assisted image annotation. Built around text-prompt detection, it unifies object detection, instance segmentation, pose estimation, and oriented bounding box workflows in a single interface.
-
-Main modes:
-
-- **Annotate mode**: Generate bounding boxes from text prompts with GroundingDINO, then refine them into polygon masks with SAM3.
-- **Detect mode**: Preview detection results non-destructively, adjust confidence thresholds, and promote accepted results into the annotation project.
-
-VisionForge is designed for engineers who need to quickly build or expand training datasets in YOLO, COCO, VOC, and other formats.
-
-## Key Features
 
 <p align="center">
-  <img src="./assets/visionforge-unannotated.png" alt="VisionForge unannotated interface" width="100%" />
+  <img src="./assets/visionforge-annotated.png" width="100%" alt="VisionForge desktop workbench showing text-prompt detection for person and car, normalized annotation index, and Train/Val/Test split controls">
 </p>
 
-- **Text-prompt detection**: Type `person, car` and get confidence-scored bounding boxes within seconds.
-- **Interactive SAM3 segmentation**: Convert boxes to polygons, refine with positive/negative clicks, undo single points with Backspace, and commit with Enter.
-- **Custom YOLO pre-labeling**: Load a user-exported detection ONNX (YOLOv8 / YOLO11 default `yolo export format=onnx`), preview in Detect mode, then promote to annotations.
-- **Multi-format I/O**: YOLO (detect / segment / pose / OBB), COCO, VOC, LabelImg, and PNG masks.
-- **Polygon vertex editing**: Drag vertices after closing a polygon, double-click edges to insert vertices, and Delete to remove them.
-- **`.gsproj` project files**: Relative paths, undo stack, train/val/test splits, and schema v4 with keypoint metadata.
-- **OpenMP environment bootstrap**: Handles `libiomp5md.dll` duplicate loading between PyTorch and SAM3 to prevent `OMP Error #15`.
+<p align="center">
+  <sub>Annotate workbench: type <code>person, car</code> in the prompt bar to generate confidence-scored boxes, track normalized coordinates in the index, and assign <code>Train / Val / Test</code> splits in place.</sub>
+</p>
+
+---
+
+## Workflow & Capabilities
+
+**VisionForge** is a Windows desktop workbench for AI-assisted image annotation. It brings open-vocabulary text-prompt detection, non-destructive detection preview, interactive SAM3 polygon refinement, and multi-format dataset export into one interface for building YOLO, COCO, VOC, Pose, and OBB training sets.
+
+<p align="center">
+  <img src="./assets/readme/workflow-en.svg" width="100%" alt="VisionForge four-stage pipeline: 01 Text prompt or custom YOLO ONNX pre-labeling, 02 Non-destructive Detect preview, 03 Interactive SAM3 refinement and vertex editing, 04 Dataset split and multi-format export">
+</p>
+
+- **Two isolated modes (Annotate / Detect)**: **Annotate mode** generates bounding boxes from text prompts with GroundingDINO and refines them into polygon masks with SAM3; **Detect mode** previews detections non-destructively while tuning confidence thresholds before promoting accepted results into the project.
+- **Text-prompt detection**: Enter class prompts such as `person, car` to get confidence-scored bounding boxes in seconds.
+- **Interactive SAM3 segmentation**: Convert boxes into polygons, refine masks with positive/negative clicks, undo single points with `Backspace`, and commit back to the same object with `Enter`.
+- **Custom YOLO pre-labeling**: Load a user-exported detection ONNX (e.g., YOLOv8 / YOLO11 default `yolo export format=onnx`), review in Detect mode, and promote to annotations.
+- **Direct polygon vertex editing**: Drag vertices on closed polygons, double-click an edge to insert a vertex, or press `Delete` to remove one.
+- **`.gsproj` project format (schema v4)**: Stores relative paths, undo stack, `train / val / test` splits, and keypoint metadata.
+- **OpenMP environment bootstrap**: Prevents `OMP Error #15` caused by duplicate `libiomp5md.dll` loading between PyTorch and SAM3 on Windows.
+
+---
 
 ## Supported Tasks & Formats
 
-| Task | Description | Import | Export |
+| Task | Geometry | Import | Export |
 | :--- | :--- | :--- | :--- |
-| 🎯 Object Detection | Axis-aligned bounding boxes | YOLO, COCO, VOC, LabelImg | YOLO, COCO, VOC, LabelImg |
-| 🖌️ Instance Segmentation | Polygons / masks | YOLO-seg, COCO polygon, PNG mask | YOLO-seg, COCO polygon, PNG mask |
-| 🏃 Pose Estimation | Keypoints | YOLO-Pose, COCO keypoints | YOLO-Pose, COCO keypoints |
-| 🔄 Oriented Object Detection | Normalized four-corner OBB | YOLO-OBB | YOLO-OBB |
-| 👁️ Detection Preview | Non-destructive Detect mode | — | Export Detect results |
+| **Object Detection** | Axis-aligned boxes (HBB) | YOLO, COCO, VOC, LabelImg | YOLO, COCO, VOC, LabelImg |
+| **Instance Segmentation** | Polygons / masks | YOLO-seg, COCO polygon, PNG mask | YOLO-seg, COCO polygon, PNG mask |
+| **Pose Estimation** | Keypoints | YOLO-Pose, COCO keypoints | YOLO-Pose, COCO keypoints |
+| **Oriented Detection** | Normalized 4-corner OBB | YOLO-OBB | YOLO-OBB |
+| **Detection Preview** | Non-destructive Detect results | — | Export Detect results |
 
-## Built-in Models
+### Built-in & Optional Models
 
 | Capability | Model | Notes |
 | :--- | :--- | :--- |
-| Text-prompt detection | GroundingDINO | Default detector |
-| Interactive segmentation | SAM3 | Optional; supports box and point prompts |
-| Custom pre-labeling | YOLO detection ONNX | Optional; load a user-exported `.onnx` |
+| Text-prompt detection | **GroundingDINO** | Default detector; loaded offline from a pinned snapshot |
+| Interactive segmentation | **SAM3** | Optional; supports box prompts and positive/negative point refinement |
+| Closed-set pre-labeling | **Custom YOLO ONNX** | Optional; load a user-exported detection `.onnx` model |
 
-> Model weights are large and not committed to Git. Please place them manually as described below.
+> Model weights are large and not committed to Git. Place them manually following [Model Weights & Offline Paths](#model-weights--offline-paths).
 
-## Docs
-
-1. [Quick Start](#quick-start)
-2. [Installation & Model Weights](#installation--model-weights)
+---
 
 ## Quick Start
 
-### Requirements
+### 1. Requirements
 
-- Windows 10 / 11 (x86_64)
-- Git
-- Anaconda or Miniconda
-- 8 GB RAM minimum; NVIDIA GPU optional for faster inference
+- **OS**: Windows 10 / 11 (`x86_64`)
+- **Tools**: Git, Anaconda or Miniconda (`Python 3.10+`)
+- **Hardware**: 8 GB RAM minimum; compatible NVIDIA GPU + driver optional for faster inference
 
-### Installation
+### 2. Install
 
 ```powershell
 git clone https://github.com/ASH1b1/VisionForge.git
@@ -94,15 +83,15 @@ conda activate visionforge
 pip install -r requirements-cpu.txt
 ```
 
-For NVIDIA GPU:
+For NVIDIA GPU inference, replace the last command with:
 
 ```powershell
 pip install -r requirements-gpu.txt
 ```
 
-### Model Weights
+### 3. Download GroundingDINO Weights
 
-At minimum, download the GroundingDINO weights:
+At minimum, download the offline GroundingDINO weights before first launch:
 
 ```powershell
 mkdir models\grounding_dino
@@ -111,104 +100,122 @@ huggingface-cli download IDEA-Research/grounding-dino-base `
   --include "*.safetensors" "*.json" "*.txt"
 ```
 
-The expected full path is:
+Verify the final file resolves to the pinned snapshot path:
 
 ```text
 models/grounding_dino/models--IDEA-Research--grounding-dino-base/snapshots/12bdfa3120f3e7ec7b434d90674b3396eccf88eb/model.safetensors
 ```
 
-SAM3 weights are optional. See "Model files not in GitHub" below.
+### 4. Launch & Create Your First AI Annotation
 
-### Launch
+Run the launcher script or start from PowerShell:
 
 ```bat
 启动.bat
 ```
 
-Or:
-
 ```powershell
 conda run -n visionforge python src/main.py
 ```
 
-### Your First AI Annotation
+Four steps to your first exported dataset:
 
-1. Open any image.
-2. Type `person, car` in the prompt box and press Enter.
-3. Switch to the SAM3 tool and click any box to refine it into a polygon.
-4. Export → YOLO to get `.txt` labels + `data.yaml`.
+1. Open an image or folder.
+2. Type `person, car` in the bottom prompt box and press Enter.
+3. *(Optional)* Switch to the **SAM3** tool, click any bounding box, and refine the polygon with positive/negative points.
+4. Click **Export → YOLO** to generate `.txt` labels and `data.yaml`.
 
-### Custom YOLO Pre-labeling
+---
 
-Export a detection ONNX on the training machine (the annotation machine does not need the trainer):
+## Model Weights & Offline Paths
+
+The following weight files are excluded from Git due to size or separate licensing and must be placed manually:
+
+| Local path | Approx. size | Impact if missing |
+| :--- | :---: | :--- |
+| `models/grounding_dino/models--IDEA-Research--grounding-dino-base/snapshots/12bdfa3120f3e7ec7b434d90674b3396eccf88eb/model.safetensors` | ~890 MB | Text-prompt detection unavailable |
+| `models/sam3/sam3/sam3.pt` | ~3.3 GB | Interactive SAM3 segmentation unavailable |
+
+> GroundingDINO loads strictly offline (`TRANSFORMERS_OFFLINE=1`) against the pinned snapshot hash above.
+>
+> If you need the model weight files, please [contact the author](#acknowledgements--community) (follow the WeChat public account **Jade的工坊** and reply **VF**).
+
+<details>
+<summary><strong>Advanced: Pre-label with a Custom YOLO Detection ONNX</strong></summary>
+
+1. Export a standard detection ONNX on your training machine (no training library needed on the annotation machine):
 
 ```text
 yolo export model=best.pt format=onnx
 ```
 
-Keep `best.onnx` next to `data.yaml` if you have one. In VisionForge: **Model → Load Custom YOLO → choose .onnx**.
-
-Install the runtime only if needed (not listed in `requirements*.txt`):
+2. Install ONNX Runtime in the annotation environment if needed (not included in `requirements*.txt`):
 
 ```powershell
 pip install onnxruntime
-# NVIDIA GPU: pip install onnxruntime-gpu
+# For NVIDIA GPU:
+# pip install onnxruntime-gpu
 ```
 
-Only the default detection export is supported (no in-graph NMS). Do not pass `nms=True`, and do not pre-label with pose / OBB ONNX.
+3. Keep `best.onnx` next to `data.yaml` (if available), then open **Model → Load Custom YOLO → choose `.onnx`** in VisionForge.
 
-## Model Files Not in GitHub
+> **Limitations**: Only default detection exports (without in-graph NMS) are supported. Do not pass `nms=True`, and do not use pose or OBB ONNX models for pre-labeling.
 
-The following files are too large or come from independent sources and must be downloaded manually:
+</details>
 
-| Local path | Approx. size | Impact if missing |
-| :--- | :--- | :--- |
-| `models/grounding_dino/models--IDEA-Research--grounding-dino-base/snapshots/12bdfa3120f3e7ec7b434d90674b3396eccf88eb/model.safetensors` | ~890 MB | Detection unavailable |
-| `models/sam3/sam3/sam3.pt` | ~3.3 GB | SAM3 segmentation unavailable |
+---
 
-GroundingDINO must be loaded offline: `TRANSFORMERS_OFFLINE=1`. The snapshot hash is pinned.
+## What's New
 
-## Contribute
+- **`2026-09-19`**: v3.1 capabilities designed — interactive SAM point refinement, custom Ultralytics YOLO pre-labeling, YOLO-Pose / YOLO-OBB import-export, polygon vertex editing, and unified OpenMP environment bootstrap.
+- **`2026-08-27`**: WeChat article series published: *"Goodbye LabelImg? Install this AI annotation tool with one command."*
+- **`2026-08-25`**: Repository restructured as the standalone VisionForge product repository.
 
-Issues and PRs are welcome. New features should go into the appropriate Controller / Model / Exporter / Importer, not `MainWindow`. Make sure tests pass before submitting:
+---
+
+## Contributing
+
+Issues and pull requests are welcome. Place new behavior in the owning `Controller / Model / Exporter / Importer` rather than `MainWindow`, and persist project state through `ProjectDocument`.
+
+Ensure the test suite passes before submitting:
 
 ```powershell
 conda run -n visionforge python -m pytest src/tests/ -v --tb=short
 ```
 
-If you find this project helpful, please consider giving it a ⭐️!
+All contributions must follow the [Developer Certificate of Origin (DCO)](CONTRIBUTING.md) with a `Signed-off-by` commit trailer (`git commit -s`). If VisionForge saves you annotation time, consider starring the repository.
+
+---
 
 ## License
 
-Original VisionForge source is licensed under the [Apache License 2.0](LICENSE). 
-
 This repository uses a **mixed license**:
 
-- Original VisionForge files (including `src/`): [Apache License 2.0](LICENSE). See [NOTICE](NOTICE)
-- `sam3_src/`: Meta [SAM License](sam3_src/LICENSE) (not an OSI-approved license). Redistribution must remain under that license and include a copy of it
-- Other third-party dependencies keep their original licenses; see [NOTICE](NOTICE)
+- **Original VisionForge source (including `src/`)**: Licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE).
+- **`sam3_src/`**: Licensed under Meta's [SAM License](sam3_src/LICENSE) (not an OSI-approved license). Redistribution must remain under that license and include a copy of it.
+- **Other third-party dependencies**: Retain their respective original licenses; see [NOTICE](NOTICE).
 
-**SAM3 use restriction:** The SAM License does not permit using SAM Materials for military, warfare, ITAR, or other end uses prohibited by Trade Controls. Apache 2.0 covers original VisionForge code and the GroundingDINO path; it does not remove those restrictions.
+> **SAM3 use restriction**: The SAM License does not permit using SAM Materials for military, warfare, ITAR, or other end uses prohibited by Trade Controls. Apache 2.0 covers original VisionForge code and the GroundingDINO path; it does not remove those restrictions.
 
-Contributions must follow the [Developer Certificate of Origin (DCO)](CONTRIBUTING.md). Commits need a `Signed-off-by` line.
+---
 
-## Acknowledgement
+## Acknowledgements & Community
 
-Thanks to the following open-source projects and communities for the inspiration and foundations:
+Built with inspiration and foundations from:
 
-- [GroundingDINO](https://github.com/IDEA-Research/GroundingDINO)
-- [Segment Anything Model 3 (SAM3)](https://github.com/facebookresearch/segment-anything-3)
-- [Ultralytics YOLO](https://github.com/ultralytics/ultralytics)
-- [LabelImg](https://github.com/tzutalin/labelImg)
-- [LabelMe](https://github.com/wkentaro/labelme)
-- [X-AnyLabeling](https://github.com/CVHub520/X-AnyLabeling)
+[GroundingDINO](https://github.com/IDEA-Research/GroundingDINO) ·
+[Segment Anything Model 3 (SAM3)](https://github.com/facebookresearch/segment-anything-3) ·
+[Ultralytics YOLO](https://github.com/ultralytics/ultralytics) ·
+[LabelImg](https://github.com/tzutalin/labelImg) ·
+[LabelMe](https://github.com/wkentaro/labelme) ·
+[X-AnyLabeling](https://github.com/CVHub520/X-AnyLabeling)
 
-## Follow Us
-
-Follow the WeChat public account **Jade的工坊** and reply **VF** for access links, tutorial index, and community group.
+Follow the WeChat public account **Jade的工坊** and reply **VF** for model weight files, tutorial links, and the community group:
 
 <p align="center">
-  <img src="./assets/公众号.png" alt="Jade的工坊 WeChat QR code" width="240px" />
+  <img src="./assets/公众号.png" alt="Jade的工坊 WeChat public account QR code" width="200">
 </p>
 
-<div align="center"><a href="#top">🔝 Back to Top</a></div>
+<p align="center">
+  <a href="#top">↑ Back to Top</a>
+</p>

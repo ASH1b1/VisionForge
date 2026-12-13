@@ -1,0 +1,230 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="1200" height="390" viewBox="0 0 1200 390"
+     role="img" aria-labelledby="title desc">
+  <title id="title">VisionForge — Windows AI 辅助视觉标注工作台</title>
+  <desc id="desc">VisionForge 暖纸色调主视觉：左侧展示品牌标识、定位与核心元信息；右侧展示文本提示检测框、SAM3 交互式点选多边形分割与 Train/Val/Test 数据集划分示意。</desc>
+
+  <!-- Outer Archival Paper Canvas (self-contained for GitHub Light & Dark modes) -->
+  <rect x="1" y="1" width="1198" height="388" rx="20" fill="#F5F2EB" stroke="#DDD7CB" stroke-width="2"/>
+
+  <!-- Top Pixel Ruler Strip (Native Workbench Motif) -->
+  <g id="top-ruler">
+    <path d="M 2 34 L 1198 34" stroke="#DDD7CB" stroke-width="1.2"/>
+    <!-- Major and minor ruler ticks -->
+    <g stroke="#C9C1B2" stroke-width="1.2">
+      <line x1="60" y1="22" x2="60" y2="34"/>
+      <line x1="120" y1="27" x2="120" y2="34"/>
+      <line x1="180" y1="27" x2="180" y2="34"/>
+      <line x1="240" y1="22" x2="240" y2="34"/>
+      <line x1="300" y1="27" x2="300" y2="34"/>
+      <line x1="360" y1="27" x2="360" y2="34"/>
+      <line x1="420" y1="22" x2="420" y2="34"/>
+      <line x1="480" y1="27" x2="480" y2="34"/>
+      <line x1="540" y1="27" x2="540" y2="34"/>
+      <line x1="600" y1="22" x2="600" y2="34"/>
+      <line x1="660" y1="27" x2="660" y2="34"/>
+      <line x1="720" y1="27" x2="720" y2="34"/>
+      <line x1="780" y1="22" x2="780" y2="34"/>
+      <line x1="840" y1="27" x2="840" y2="34"/>
+      <line x1="900" y1="27" x2="900" y2="34"/>
+      <line x1="960" y1="22" x2="960" y2="34"/>
+      <line x1="1020" y1="27" x2="1020" y2="34"/>
+      <line x1="1080" y1="27" x2="1080" y2="34"/>
+      <line x1="1140" y1="22" x2="1140" y2="34"/>
+    </g>
+    <g font-family="'Cascadia Code', 'JetBrains Mono', ui-monospace, SFMono-Regular, Consolas, monospace"
+       font-size="13" fill="#9A958A">
+      <text x="66" y="23">0</text>
+      <text x="246" y="23">200</text>
+      <text x="426" y="23">400</text>
+      <text x="606" y="23">600</text>
+      <text x="786" y="23">800</text>
+      <text x="966" y="23">1000</text>
+      <text x="1146" y="23">1200</text>
+    </g>
+  </g>
+
+  <!-- Left Column: Identity & Value Proposition -->
+  <g id="title-block" transform="translate(56, 62)">
+    <!-- Vector Recreation of VisionForge Viewfinder Mark -->
+    <g id="brand-mark">
+      <rect x="0" y="0" width="66" height="66" rx="15" fill="#18181B"/>
+      <!-- Four Corner Viewfinder Brackets -->
+      <path d="M 11 21 L 11 11 L 21 11" fill="none" stroke="#F5F2EB" stroke-width="2.4" stroke-linecap="square"/>
+      <path d="M 45 11 L 55 11 L 55 21" fill="none" stroke="#F5F2EB" stroke-width="2.4" stroke-linecap="square"/>
+      <path d="M 11 45 L 11 55 L 21 55" fill="none" stroke="#F5F2EB" stroke-width="2.4" stroke-linecap="square"/>
+      <path d="M 45 55 L 55 55 L 55 45" fill="none" stroke="#F5F2EB" stroke-width="2.4" stroke-linecap="square"/>
+      <!-- Left Off-White Blade -->
+      <polygon points="17,19 25,19 33,38 29,46" fill="#F5F2EB"/>
+      <!-- Right Cinnabar Blade -->
+      <polygon points="41,19 49,19 37,46 33,38" fill="#C83E2B"/>
+      <!-- Forest Jade Base Square -->
+      <rect x="29" y="46" width="8" height="8" fill="#2D6A4F"/>
+    </g>
+
+    <!-- Category Eyebrow -->
+    <text x="84" y="26"
+          font-family="'Cascadia Code', 'JetBrains Mono', ui-monospace, SFMono-Regular, Consolas, monospace"
+          font-size="16" font-weight="600" letter-spacing="1.2" fill="#C83E2B">WINDOWS 桌面端 · AI 辅助标注工作台</text>
+    <text x="84" y="54"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', sans-serif"
+          font-size="19" font-weight="500" fill="#6B6860">Annotate 标注与 Detect 预览一体</text>
+
+    <!-- Brand Wordmark (Editorial Serif matching product UI) -->
+    <text x="0" y="138"
+          font-family="Georgia, 'Noto Serif CJK SC', 'Source Han Serif SC', 'Songti SC', serif"
+          font-size="64" font-weight="700" letter-spacing="-0.8" fill="#18181B">VisionForge</text>
+
+    <!-- Concrete Value Proposition -->
+    <text x="0" y="182"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', sans-serif"
+          font-size="22" font-weight="500" fill="#18181B">输入文本提示自动生成检测框，交互式 SAM3 精修多边形。</text>
+    <text x="0" y="216"
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', sans-serif"
+          font-size="20" fill="#6B6860">检测、分割、姿态估计与旋转框（OBB）全流程直出训练集。</text>
+
+    <!-- Compact Metadata Pills -->
+    <g transform="translate(0, 246)">
+      <rect x="0" y="0" width="136" height="36" rx="8" fill="#FAF8F4" stroke="#DDD7CB" stroke-width="1.4"/>
+      <circle cx="18" cy="18" r="4.5" fill="#C83E2B"/>
+      <text x="31" y="24"
+            font-family="'Cascadia Code', 'JetBrains Mono', ui-monospace, Consolas, monospace"
+            font-size="15.5" font-weight="600" fill="#18181B">v3.0.0-dev</text>
+
+      <rect x="146" y="0" width="152" height="36" rx="8" fill="#FAF8F4" stroke="#DDD7CB" stroke-width="1.4"/>
+      <circle cx="164" cy="18" r="4.5" fill="#2D6A4F"/>
+      <text x="177" y="24"
+            font-family="'Cascadia Code', 'JetBrains Mono', ui-monospace, Consolas, monospace"
+            font-size="15.5" font-weight="600" fill="#18181B">Python 3.10+</text>
+
+      <rect x="308" y="0" width="146" height="36" rx="8" fill="#FAF8F4" stroke="#DDD7CB" stroke-width="1.4"/>
+      <text x="381" y="24" text-anchor="middle"
+            font-family="'Cascadia Code', 'JetBrains Mono', ui-monospace, Consolas, monospace"
+            font-size="15.5" font-weight="500" fill="#6B6860">Windows 10/11</text>
+
+      <rect x="464" y="0" width="116" height="36" rx="8" fill="#FAF8F4" stroke="#DDD7CB" stroke-width="1.4"/>
+      <text x="522" y="24" text-anchor="middle"
+            font-family="'Cascadia Code', 'JetBrains Mono', ui-monospace, Consolas, monospace"
+            font-size="15.5" font-weight="500" fill="#6B6860">Apache 2.0</text>
+    </g>
+  </g>
+
+  <!-- Right Column: Project-Native Drafting & Annotation Proof Panel -->
+  <g id="project-proof" transform="translate(658, 56)">
+    <!-- Workbench Card Frame -->
+    <rect x="0" y="0" width="490" height="296" rx="14" fill="#FAF8F4" stroke="#C9C1B2" stroke-width="1.5"/>
+
+    <!-- Top Mode Bar inside Specimen -->
+    <g transform="translate(16, 14)">
+      <text x="0" y="19"
+            font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', sans-serif"
+            font-size="17" font-weight="700" fill="#18181B">Annotate 标注</text>
+      <line x1="0" y1="27" x2="108" y2="27" stroke="#C83E2B" stroke-width="2.5"/>
+      <text x="128" y="19"
+            font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', sans-serif"
+            font-size="17" fill="#9A958A">Detect 预览</text>
+
+      <!-- Active Engine Status -->
+      <circle cx="294" cy="13" r="4.5" fill="#2D6A4F"/>
+      <text x="456" y="19" text-anchor="end"
+            font-family="'Cascadia Code', 'JetBrains Mono', ui-monospace, Consolas, monospace"
+            font-size="15" fill="#6B6860">DINO · SAM3 · GPU</text>
+    </g>
+
+    <!-- Canvas Viewport (#EAE5DA) -->
+    <g transform="translate(16, 52)">
+      <rect x="0" y="0" width="458" height="162" rx="10" fill="#EAE5DA" stroke="#DDD7CB" stroke-width="1.2"/>
+
+      <!-- Subtle Architectural Crosshairs / Drafting Guidelines -->
+      <g stroke="#DDD7CB" stroke-width="1" stroke-dasharray="4 4">
+        <line x1="152" y1="0" x2="152" y2="162"/>
+        <line x1="306" y1="0" x2="306" y2="162"/>
+        <line x1="0" y1="81" x2="458" y2="81"/>
+      </g>
+
+      <!-- Specimen 1: Cinnabar GroundingDINO HBB Box (car 0.52) -->
+      <g id="specimen-hbb">
+        <rect x="24" y="38" width="146" height="96" fill="#C83E2B" fill-opacity="0.10" stroke="#C83E2B" stroke-width="2.2"/>
+        <!-- Corner Resize Handles -->
+        <rect x="20" y="34" width="8" height="8" fill="#FAF8F4" stroke="#C83E2B" stroke-width="1.8"/>
+        <rect x="166" y="34" width="8" height="8" fill="#FAF8F4" stroke="#C83E2B" stroke-width="1.8"/>
+        <rect x="20" y="130" width="8" height="8" fill="#FAF8F4" stroke="#C83E2B" stroke-width="1.8"/>
+        <rect x="166" y="130" width="8" height="8" fill="#FAF8F4" stroke="#C83E2B" stroke-width="1.8"/>
+        <!-- Label Chip -->
+        <rect x="24" y="12" width="96" height="26" rx="4" fill="#C83E2B"/>
+        <text x="33" y="30"
+              font-family="'Cascadia Code', 'JetBrains Mono', ui-monospace, Consolas, monospace"
+              font-size="16" font-weight="700" fill="#FAF8F4">car 0.52</text>
+        <!-- Coordinates Cue inside Box -->
+        <text x="34" y="122"
+              font-family="'Cascadia Code', 'JetBrains Mono', ui-monospace, Consolas, monospace"
+              font-size="14" fill="#C83E2B">HBB · 0.47, 0.70</text>
+      </g>
+
+      <!-- Specimen 2: Forest Jade SAM3 Interactive Polygon + Point Prompts -->
+      <g id="specimen-sam3">
+        <polygon points="214,42 288,36 330,72 322,126 266,138 206,112"
+                 fill="#2D6A4F" fill-opacity="0.16" stroke="#2D6A4F" stroke-width="2.4" stroke-linejoin="round"/>
+        <!-- Draggable Polygon Vertices -->
+        <circle cx="214" cy="42" r="4.5" fill="#FAF8F4" stroke="#2D6A4F" stroke-width="2"/>
+        <circle cx="288" cy="36" r="4.5" fill="#FAF8F4" stroke="#2D6A4F" stroke-width="2"/>
+        <circle cx="330" cy="72" r="4.5" fill="#FAF8F4" stroke="#2D6A4F" stroke-width="2"/>
+        <circle cx="322" cy="126" r="4.5" fill="#FAF8F4" stroke="#2D6A4F" stroke-width="2"/>
+        <circle cx="266" cy="138" r="4.5" fill="#FAF8F4" stroke="#2D6A4F" stroke-width="2"/>
+        <circle cx="206" cy="112" r="4.5" fill="#FAF8F4" stroke="#2D6A4F" stroke-width="2"/>
+
+        <!-- Positive (+) and Negative (-) SAM3 Prompt Points -->
+        <circle cx="264" cy="84" r="9" fill="#2D6A4F" stroke="#FAF8F4" stroke-width="2"/>
+        <path d="M 260 84 L 268 84 M 264 80 L 264 88" stroke="#FAF8F4" stroke-width="2"/>
+
+        <circle cx="298" cy="104" r="8" fill="#C83E2B" stroke="#FAF8F4" stroke-width="2"/>
+        <path d="M 294.5 104 L 301.5 104" stroke="#FAF8F4" stroke-width="2"/>
+
+        <!-- Label Chip -->
+        <rect x="206" y="10" width="126" height="26" rx="4" fill="#2D6A4F"/>
+        <text x="215" y="28"
+              font-family="'Cascadia Code', 'JetBrains Mono', ui-monospace, Consolas, monospace"
+              font-size="16" font-weight="700" fill="#FAF8F4">person 0.51</text>
+      </g>
+
+      <!-- Specimen 3: Blueprint Cobalt OBB / Multi-Task Geometry Cue -->
+      <g id="specimen-obb">
+        <polygon points="366,52 436,70 420,136 350,118"
+                 fill="#265C8A" fill-opacity="0.10" stroke="#265C8A" stroke-width="2" stroke-dasharray="5 3"/>
+        <rect x="366" y="24" width="66" height="24" rx="4" fill="#265C8A"/>
+        <text x="399" y="41" text-anchor="middle"
+              font-family="'Cascadia Code', 'JetBrains Mono', ui-monospace, Consolas, monospace"
+              font-size="15" font-weight="700" fill="#FAF8F4">OBB</text>
+      </g>
+    </g>
+
+    <!-- Bottom Prompt Bar + Dataset Split Row -->
+    <g transform="translate(16, 228)">
+      <!-- Prompt Input Capsule -->
+      <rect x="0" y="0" width="234" height="48" rx="10" fill="#F5F2EB" stroke="#C9C1B2" stroke-width="1.4"/>
+      <text x="14" y="30"
+            font-family="'Cascadia Code', 'JetBrains Mono', ui-monospace, Consolas, monospace"
+            font-size="18" fill="#18181B">person, car</text>
+      <rect x="166" y="8" width="60" height="32" rx="7" fill="#C83E2B"/>
+      <text x="196" y="30" text-anchor="middle"
+            font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', sans-serif"
+            font-size="17" font-weight="600" fill="#FAF8F4">检测</text>
+
+      <!-- Dataset Split Chips (matching archival_paper.qss) -->
+      <rect x="248" y="8" width="76" height="32" rx="6" fill="#2D6A4F"/>
+      <text x="286" y="29" text-anchor="middle"
+            font-family="'Cascadia Code', 'JetBrains Mono', ui-monospace, Consolas, monospace"
+            font-size="15" font-weight="600" fill="#FAF8F4">Train</text>
+
+      <rect x="332" y="8" width="58" height="32" rx="6" fill="#C83E2B"/>
+      <text x="361" y="29" text-anchor="middle"
+            font-family="'Cascadia Code', 'JetBrains Mono', ui-monospace, Consolas, monospace"
+            font-size="15" font-weight="600" fill="#FAF8F4">Val</text>
+
+      <rect x="398" y="8" width="60" height="32" rx="6" fill="#9C968B"/>
+      <text x="428" y="29" text-anchor="middle"
+            font-family="'Cascadia Code', 'JetBrains Mono', ui-monospace, Consolas, monospace"
+            font-size="15" font-weight="600" fill="#FAF8F4">Test</text>
+    </g>
+  </g>
+</svg>
