@@ -6,18 +6,17 @@ from typing import List, Optional
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import (
-    QDialog,
-    QVBoxLayout,
-    QHBoxLayout,
-    QFormLayout,
-    QLineEdit,
-    QDoubleSpinBox,
-    QPushButton,
-    QProgressBar,
-    QLabel,
-    QGroupBox,
-    QMessageBox,
     QComboBox,
+    QDialog,
+    QDoubleSpinBox,
+    QFormLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QProgressBar,
+    QPushButton,
+    QVBoxLayout,
 )
 
 from ..controllers.detect_controller import detections_from_raw
@@ -27,7 +26,16 @@ from ..models.detector_protocol import (
     UNMATCHED_SKIP,
     resolve_detector_handle,
 )
+from ..styles.theme_tokens import INK_SECONDARY
 from .auto_annotate_dialog import _qimage_to_pil
+from .dialog_chrome import (
+    apply_dialog_chrome,
+    make_card_frame,
+    make_dialog_header,
+    make_notice_banner,
+    make_section_label,
+    set_button_role,
+)
 
 
 class DetectWorker(QThread):
@@ -138,7 +146,7 @@ class DetectDialog(QDialog):
     ):
         super().__init__(parent)
         self.setWindowTitle("Detect — 检测预览")
-        self.resize(480, 400)
+        apply_dialog_chrome(self, min_width=480)
         self._image = image
         self._grounding = grounding_model
         self._model_ctrl = model_ctrl
@@ -148,66 +156,89 @@ class DetectDialog(QDialog):
         self._prompt = default_prompt
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(12)
 
-        form_box = QGroupBox("参数")
-        form = QFormLayout(form_box)
-        self._prompt_edit = QLineEdit(default_prompt)
-        self._prompt_edit.setPlaceholderText("例如: plant, weed")
+        layout.addWidget(
+            make_dialog_header("Detect — 非破坏性检测预览", "预览检测结果与置信度过滤，不会写入工程标注", self)
+        )
+
+        card = make_card_frame(self)
+        card_layout = QVBoxLayout(card)
+        card_layout.setContentsMargins(14, 12, 14, 12)
+        card_layout.setSpacing(8)
+        card_layout.addWidget(make_section_label("推理参数", card))
+
+        form = QFormLayout()
+        form.setSpacing(8)
+        self._prompt_edit = QLineEdit(default_prompt, card)
+        self._prompt_edit.setPlaceholderText("例如: person, car")
         form.addRow("文本提示", self._prompt_edit)
 
-        self._box_spin = QDoubleSpinBox()
+        self._box_spin = QDoubleSpinBox(card)
         self._box_spin.setRange(0.01, 1.0)
         self._box_spin.setSingleStep(0.05)
         self._box_spin.setValue(0.35)
         form.addRow("Box 阈值", self._box_spin)
 
-        self._text_spin = QDoubleSpinBox()
+        self._text_spin = QDoubleSpinBox(card)
         self._text_spin.setRange(0.01, 1.0)
         self._text_spin.setSingleStep(0.05)
         self._text_spin.setValue(0.25)
         form.addRow("Text 阈值", self._text_spin)
 
-        self._nms_spin = QDoubleSpinBox()
+        self._nms_spin = QDoubleSpinBox(card)
         self._nms_spin.setRange(0.01, 1.0)
         self._nms_spin.setSingleStep(0.05)
         self._nms_spin.setValue(0.5)
         form.addRow("NMS 阈值", self._nms_spin)
 
-        self._unmatched_combo = QComboBox()
+        self._unmatched_combo = QComboBox(card)
         self._unmatched_combo.addItem("创建新类", UNMATCHED_CREATE)
         self._unmatched_combo.addItem("跳过未知类", UNMATCHED_SKIP)
         form.addRow("未知类别", self._unmatched_combo)
+        card_layout.addLayout(form)
+        layout.addWidget(card)
 
-        layout.addWidget(form_box)
-
-        self._model_hint = QLabel()
-        self._model_hint.setWordWrap(True)
+        self._model_hint = make_notice_banner("", tone="amber", parent=self)
         if not self._requires_text_prompt():
             self._prompt_edit.setPlaceholderText("YOLO ONNX 使用权重内类别，无需文本提示")
             self._model_hint.setText("当前为自定义 YOLO ONNX：按模型类别出框，结果写入 Detect 预览，不改工程文件。")
-            self._model_hint.setStyleSheet("color: #FF9800; font-style: italic;")
+        else:
+            self._model_hint.setVisible(False)
         layout.addWidget(self._model_hint)
 
-        self._progress = QProgressBar()
+        self._progress = QProgressBar(self)
         self._progress.setRange(0, 0)
+        self._progress.setFixedHeight(8)
         self._progress.setVisible(False)
         layout.addWidget(self._progress)
 
-        self._status = QLabel("点击「开始检测」在画布上预览结果（不会写入标注）。")
+        self._status = QLabel("点击「开始检测」在画布上预览结果（不会写入标注）。", self)
         self._status.setWordWrap(True)
+        self._status.setStyleSheet(f"color: {INK_SECONDARY}; font-size: 12px; background: transparent;")
         layout.addWidget(self._status)
 
         btn_row = QHBoxLayout()
-        self._run_btn = QPushButton("开始检测")
+        btn_row.setSpacing(8)
+        self._run_btn = QPushButton("开始检测", self)
+        set_button_role(self._run_btn, "primary")
         self._run_btn.clicked.connect(self._start)
-        self._cancel_btn = QPushButton("取消任务")
+
+        self._cancel_btn = QPushButton("取消任务", self)
+        set_button_role(self._cancel_btn, "secondary")
         self._cancel_btn.setEnabled(False)
         self._cancel_btn.clicked.connect(self._cancel_worker)
-        self._accept_btn = QPushButton("应用到预览")
+
+        self._accept_btn = QPushButton("应用到预览", self)
+        set_button_role(self._accept_btn, "accent-jade")
         self._accept_btn.setEnabled(False)
         self._accept_btn.clicked.connect(self.accept)
-        close_btn = QPushButton("关闭")
+
+        close_btn = QPushButton("关闭", self)
+        set_button_role(close_btn, "secondary")
         close_btn.clicked.connect(self.reject)
+
         btn_row.addWidget(self._run_btn)
         btn_row.addWidget(self._cancel_btn)
         btn_row.addStretch()

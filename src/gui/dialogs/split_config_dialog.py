@@ -1,15 +1,32 @@
 """数据集划分配置对话框"""
 import random
-from typing import Dict, Optional
+from typing import Dict
 
 from PySide6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QLabel,
-    QPushButton, QSpinBox, QCheckBox, QDialogButtonBox,
-    QGroupBox, QSizePolicy
+    QCheckBox,
+    QDialog,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QSpinBox,
+    QVBoxLayout,
 )
-from PySide6.QtCore import Qt
 
+from ..styles.theme_tokens import (
+    ACCENT_CINNABAR,
+    ACCENT_JADE,
+    BADGE_TEST,
+    FONT_MONO,
+    INK_SECONDARY,
+)
 from ..utils.split_utils import allocate_split_counts
+from .dialog_chrome import (
+    apply_dialog_chrome,
+    make_card_frame,
+    make_dialog_header,
+    make_section_label,
+    set_button_role,
+)
 
 
 class SplitConfigDialog(QDialog):
@@ -18,92 +35,100 @@ class SplitConfigDialog(QDialog):
     def __init__(self, total_count: int, parent=None):
         super().__init__(parent)
         self.setWindowTitle("数据集划分配置")
-        self.setMinimumWidth(360)
+        apply_dialog_chrome(self, min_width=420)
         self._setup_ui(total_count)
 
     def _setup_ui(self, total_count: int):
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(12)
 
-        # 信息标签
-        info_label = QLabel(f"共 <b>{total_count}</b> 张图片，请设置划分比例：")
-        info_label.setWordWrap(True)
-        layout.addWidget(info_label)
+        layout.addWidget(
+            make_dialog_header(
+                "数据集划分配置",
+                f"共 {total_count} 张影像，请设置 Train / Val / Test 比例（合计须为 100%）",
+                self,
+            )
+        )
 
-        # 划分配置分组
-        group = QGroupBox("划分比例")
-        group_layout = QVBoxLayout(group)
-        group_layout.setSpacing(8)
+        card = make_card_frame(self)
+        c_layout = QVBoxLayout(card)
+        c_layout.setContentsMargins(14, 12, 14, 12)
+        c_layout.setSpacing(10)
 
-        # 预设按钮
+        c_layout.addWidget(make_section_label("快捷预设", card))
         preset_row = QHBoxLayout()
-        preset_row.addWidget(QLabel("预设:"))
+        preset_row.setSpacing(6)
         for label, values in [
             ("8:1:1", (80, 10, 10)),
             ("8:2:0", (80, 20, 0)),
             ("7:2:1", (70, 20, 10)),
-            ("全部Train", (100, 0, 0)),
+            ("全部 Train", (100, 0, 0)),
         ]:
-            btn = QPushButton(label)
-            btn.setFixedHeight(24)
+            btn = QPushButton(label, card)
+            set_button_role(btn, "secondary")
+            btn.setFixedHeight(26)
             btn.clicked.connect(lambda _=False, v=values: self._apply_preset(*v))
             preset_row.addWidget(btn)
-        preset_row.addStretch()
-        group_layout.addLayout(preset_row)
+        preset_row.addStretch(1)
+        c_layout.addLayout(preset_row)
 
-        # 比例微调
+        c_layout.addWidget(make_section_label("比例微调", card))
         ratio_row = QHBoxLayout()
-        ratio_row.addWidget(QLabel("Train:"))
-        self._train_spin = QSpinBox()
-        self._train_spin.setRange(0, 100)
-        self._train_spin.setValue(80)
-        self._train_spin.setSuffix("%")
-        self._train_spin.setFixedWidth(80)
-        self._train_spin.valueChanged.connect(self._on_value_changed)
+        ratio_row.setSpacing(8)
+
+        train_lbl = QLabel("Train", card)
+        train_lbl.setStyleSheet(f"color: {ACCENT_JADE}; font-weight: 700; background: transparent;")
+        ratio_row.addWidget(train_lbl)
+        self._train_spin = self._make_spin(80, card)
         ratio_row.addWidget(self._train_spin)
 
-        ratio_row.addWidget(QLabel("Val:"))
-        self._val_spin = QSpinBox()
-        self._val_spin.setRange(0, 100)
-        self._val_spin.setValue(10)
-        self._val_spin.setSuffix("%")
-        self._val_spin.setFixedWidth(80)
-        self._val_spin.valueChanged.connect(self._on_value_changed)
+        val_lbl = QLabel("Val", card)
+        val_lbl.setStyleSheet(f"color: {ACCENT_CINNABAR}; font-weight: 700; background: transparent;")
+        ratio_row.addWidget(val_lbl)
+        self._val_spin = self._make_spin(10, card)
         ratio_row.addWidget(self._val_spin)
 
-        ratio_row.addWidget(QLabel("Test:"))
-        self._test_spin = QSpinBox()
-        self._test_spin.setRange(0, 100)
-        self._test_spin.setValue(10)
-        self._test_spin.setSuffix("%")
-        self._test_spin.setFixedWidth(80)
-        self._test_spin.valueChanged.connect(self._on_value_changed)
+        test_lbl = QLabel("Test", card)
+        test_lbl.setStyleSheet(f"color: {BADGE_TEST}; font-weight: 700; background: transparent;")
+        ratio_row.addWidget(test_lbl)
+        self._test_spin = self._make_spin(10, card)
         ratio_row.addWidget(self._test_spin)
+        ratio_row.addStretch(1)
+        c_layout.addLayout(ratio_row)
 
-        group_layout.addLayout(ratio_row)
+        self._sum_label = QLabel("合计 = 100% ✓", card)
+        self._sum_label.setStyleSheet(
+            f"color: {ACCENT_JADE}; font-family: {FONT_MONO}; font-weight: 700; background: transparent;"
+        )
+        c_layout.addWidget(self._sum_label)
+        layout.addWidget(card)
 
-        # 总和提示
-        self._sum_label = QLabel("= 100% ✓")
-        self._sum_label.setStyleSheet("color: #4CAF50; font-weight: bold;")
-        group_layout.addWidget(self._sum_label)
-
-        layout.addWidget(group)
-
-        # 固定随机种子
-        self._fixed_seed = QCheckBox("固定随机种子 (可复现)")
+        self._fixed_seed = QCheckBox("固定随机种子（可复现划分结果）", self)
         self._fixed_seed.setChecked(True)
+        self._fixed_seed.setStyleSheet(f"color: {INK_SECONDARY}; background: transparent;")
         layout.addWidget(self._fixed_seed)
 
-        layout.addStretch()
+        btn_row = QHBoxLayout()
+        btn_row.addStretch(1)
+        cancel_btn = QPushButton("取消", self)
+        set_button_role(cancel_btn, "secondary")
+        cancel_btn.clicked.connect(self.reject)
+        self._ok_button = QPushButton("应用划分", self)
+        set_button_role(self._ok_button, "primary")
+        self._ok_button.clicked.connect(self.accept)
+        btn_row.addWidget(cancel_btn)
+        btn_row.addWidget(self._ok_button)
+        layout.addLayout(btn_row)
 
-        # 确定/取消按钮
-        button_box = QDialogButtonBox(
-            QDialogButtonBox.Ok | QDialogButtonBox.Cancel
-        )
-        button_box.accepted.connect(self.accept)
-        button_box.rejected.connect(self.reject)
-        self._ok_button = button_box.button(QDialogButtonBox.Ok)
-        layout.addWidget(button_box)
+    def _make_spin(self, val: int, parent) -> QSpinBox:
+        sp = QSpinBox(parent)
+        sp.setRange(0, 100)
+        sp.setValue(val)
+        sp.setSuffix("%")
+        sp.setFixedWidth(74)
+        sp.valueChanged.connect(self._on_value_changed)
+        return sp
 
     def _apply_preset(self, train: int, val: int, test: int):
         self._train_spin.blockSignals(True)
@@ -125,15 +150,18 @@ class SplitConfigDialog(QDialog):
         )
         valid = total == 100
         if valid:
-            self._sum_label.setText("= 100% ✓")
-            self._sum_label.setStyleSheet("color: #4CAF50; font-weight: bold;")
+            self._sum_label.setText("合计 = 100% ✓")
+            self._sum_label.setStyleSheet(
+                f"color: {ACCENT_JADE}; font-family: {FONT_MONO}; font-weight: 700; background: transparent;"
+            )
         else:
-            self._sum_label.setText(f"= {total}% ✗")
-            self._sum_label.setStyleSheet("color: #f44336; font-weight: bold;")
+            self._sum_label.setText(f"合计 = {total}% ✗（须为 100%）")
+            self._sum_label.setStyleSheet(
+                f"color: {ACCENT_CINNABAR}; font-family: {FONT_MONO}; font-weight: 700; background: transparent;"
+            )
         self._ok_button.setEnabled(valid)
 
     def compute_split(self, n: int) -> Dict[int, str]:
-        """根据设定比例计算划分，返回 {index: "train"/"val"/"test"}"""
         if n == 0:
             return {}
 

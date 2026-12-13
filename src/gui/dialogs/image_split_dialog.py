@@ -24,11 +24,19 @@ from PySide6.QtWidgets import (
 )
 from PIL import Image, ImageOps
 
+from ..styles.theme_tokens import FONT_MONO, INK_SECONDARY
 from ..utils.image_preprocess_common import collect_images, existing_targets
 from ..utils.image_split import (
     OUTPUT_FORMATS,
     plan_split_outputs,
     split_one,
+)
+from .dialog_chrome import (
+    apply_dialog_chrome,
+    make_card_frame,
+    make_dialog_header,
+    make_section_label,
+    set_button_role,
 )
 
 
@@ -120,30 +128,35 @@ class ImageSplitDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("图片切分")
-        self.setMinimumWidth(520)
-        self.resize(560, 580)
+        apply_dialog_chrome(self, min_width=540)
+        self.resize(580, 620)
         self._worker: SplitWorker | None = None
         self._busy = False
         self._setup_ui()
 
     def _setup_ui(self):
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(10)
 
-        # Source
-        src_group = QGroupBox("输入影像 / 文件夹")
-        src_col = QVBoxLayout(src_group)
-        src_col.setContentsMargins(8, 8, 8, 8)
+        layout.addWidget(
+            make_dialog_header("大图滑动切分", "将高分辨率影像按固定瓦片尺寸与重叠率切分为训练切片", self)
+        )
+
+        # Source Card
+        src_card = make_card_frame(self)
+        src_col = QVBoxLayout(src_card)
+        src_col.setContentsMargins(12, 10, 12, 10)
         src_col.setSpacing(8)
+        src_col.addWidget(make_section_label("输入影像 / 文件夹", src_card))
 
         src_row = QHBoxLayout()
-        self._src_edit = QLineEdit()
+        self._src_edit = QLineEdit(src_card)
         self._src_edit.setPlaceholderText("选择影像或文件夹...")
-        btn_file = QPushButton("选择影像")
+        btn_file = QPushButton("选择影像", src_card)
         btn_file.setFixedWidth(88)
         btn_file.clicked.connect(self._browse_file)
-        btn_dir = QPushButton("选择文件夹")
+        btn_dir = QPushButton("选择文件夹", src_card)
         btn_dir.setFixedWidth(96)
         btn_dir.clicked.connect(self._browse_dir)
         src_row.addWidget(self._src_edit, 1)
@@ -151,36 +164,41 @@ class ImageSplitDialog(QDialog):
         src_row.addWidget(btn_dir)
         src_col.addLayout(src_row)
 
-        self._recursive_cb = QCheckBox("包含子文件夹")
+        self._recursive_cb = QCheckBox("包含子文件夹", src_card)
         self._recursive_cb.setChecked(False)
         src_col.addWidget(self._recursive_cb)
-        layout.addWidget(src_group)
+        layout.addWidget(src_card)
 
-        # Output (required)
-        out_group = QGroupBox("输出目录 (必填)")
-        out_row = QHBoxLayout(out_group)
-        out_row.setContentsMargins(8, 8, 8, 8)
-        self._out_edit = QLineEdit()
-        out_btn = QPushButton("浏览")
+        # Output Card
+        out_card = make_card_frame(self)
+        out_col = QVBoxLayout(out_card)
+        out_col.setContentsMargins(12, 10, 12, 10)
+        out_col.setSpacing(6)
+        out_col.addWidget(make_section_label("输出目录（必填）", out_card))
+        out_row = QHBoxLayout()
+        self._out_edit = QLineEdit(out_card)
+        out_btn = QPushButton("浏览", out_card)
         out_btn.setFixedWidth(72)
         out_btn.clicked.connect(self._browse_output)
         out_row.addWidget(self._out_edit, 1)
         out_row.addWidget(out_btn)
-        layout.addWidget(out_group)
+        out_col.addLayout(out_row)
+        layout.addWidget(out_card)
 
-        # Tile params
-        tile_group = QGroupBox("切分参数")
-        tile_col = QVBoxLayout(tile_group)
-        tile_col.setContentsMargins(8, 8, 8, 8)
+        # Tile params Card
+        tile_card = make_card_frame(self)
+        tile_col = QVBoxLayout(tile_card)
+        tile_col.setContentsMargins(12, 10, 12, 10)
         tile_col.setSpacing(8)
+        tile_col.addWidget(make_section_label("切分参数", tile_card))
 
         wh_row = QHBoxLayout()
         wh_row.setSpacing(8)
-        self._tile_w = QSpinBox()
+        self._tile_w = QSpinBox(tile_card)
         self._tile_w.setRange(64, 32768)
         self._tile_w.setValue(1024)
         self._tile_w.setFixedWidth(90)
-        self._tile_h = QSpinBox()
+        self._tile_h = QSpinBox(tile_card)
         self._tile_h.setRange(64, 32768)
         self._tile_h.setValue(1024)
         self._tile_h.setFixedWidth(90)
@@ -193,13 +211,13 @@ class ImageSplitDialog(QDialog):
 
         param_row = QHBoxLayout()
         param_row.setSpacing(8)
-        self._overlap = QDoubleSpinBox()
+        self._overlap = QDoubleSpinBox(tile_card)
         self._overlap.setRange(0.0, 0.9)
         self._overlap.setSingleStep(0.05)
         self._overlap.setValue(0.20)
         self._overlap.setDecimals(2)
         self._overlap.setFixedWidth(90)
-        self._format = QComboBox()
+        self._format = QComboBox(tile_card)
         self._format.addItems(list(OUTPUT_FORMATS))
         self._format.setCurrentText("PNG")
         self._format.setFixedWidth(90)
@@ -209,42 +227,51 @@ class ImageSplitDialog(QDialog):
         param_row.addWidget(self._format)
         param_row.addStretch(1)
         tile_col.addLayout(param_row)
-        layout.addWidget(tile_group)
+        layout.addWidget(tile_card)
 
         # Detect info
         info_row = QHBoxLayout()
-        detect_btn = QPushButton("识别分辨率")
+        detect_btn = QPushButton("识别分辨率", self)
+        set_button_role(detect_btn, "secondary")
         detect_btn.setFixedWidth(100)
         detect_btn.clicked.connect(self._detect_info)
-        self._info_label = QLabel("请选择影像或文件夹")
+        self._info_label = QLabel("请选择影像或文件夹", self)
+        self._info_label.setStyleSheet(
+            f"color: {INK_SECONDARY}; font-family: {FONT_MONO}; font-size: 11.5px; background: transparent;"
+        )
         info_row.addWidget(detect_btn)
         info_row.addWidget(self._info_label, 1)
         layout.addLayout(info_row)
 
-        self._progress = QProgressBar()
+        self._progress = QProgressBar(self)
         self._progress.setValue(0)
-        self._progress.setFixedHeight(18)
+        self._progress.setFixedHeight(10)
         layout.addWidget(self._progress)
 
-        self._status = QLabel("就绪")
+        self._status = QLabel("就绪", self)
+        self._status.setStyleSheet(f"color: {INK_SECONDARY}; font-size: 11.5px; background: transparent;")
         layout.addWidget(self._status)
 
-        self._log = QTextEdit()
+        self._log = QTextEdit(self)
         self._log.setReadOnly(True)
-        self._log.setMinimumHeight(90)
-        self._log.setMaximumHeight(160)
+        self._log.setMinimumHeight(80)
+        self._log.setMaximumHeight(140)
         self._log.setPlaceholderText("处理日志...")
+        self._log.setStyleSheet(f"font-family: {FONT_MONO}; font-size: 11px;")
         layout.addWidget(self._log)
 
         btn_row = QHBoxLayout()
-        self._run_btn = QPushButton("开始切分")
+        self._run_btn = QPushButton("开始切分", self)
+        set_button_role(self._run_btn, "primary")
         self._run_btn.setMinimumWidth(100)
         self._run_btn.clicked.connect(self._start)
-        self._cancel_btn = QPushButton("取消")
+        self._cancel_btn = QPushButton("取消", self)
+        set_button_role(self._cancel_btn, "secondary")
         self._cancel_btn.setMinimumWidth(80)
         self._cancel_btn.setEnabled(False)
         self._cancel_btn.clicked.connect(self._on_cancel_clicked)
-        self._close_btn = QPushButton("关闭")
+        self._close_btn = QPushButton("关闭", self)
+        set_button_role(self._close_btn, "secondary")
         self._close_btn.setMinimumWidth(80)
         self._close_btn.clicked.connect(self.reject)
         btn_row.addWidget(self._run_btn)

@@ -22,6 +22,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..styles.theme_tokens import FONT_MONO, INK_PRIMARY, INK_SECONDARY
+from .dialog_chrome import (
+    apply_dialog_chrome,
+    make_card_frame,
+    make_dialog_header,
+    make_section_label,
+    set_button_role,
+)
+
 logger = logging.getLogger(__name__)
 
 
@@ -226,37 +235,76 @@ class RefineSegmentationDialog(QDialog):
         self._close_when_worker_done = False
         self._results: Dict[int, List[Tuple[int, list]]] = {}
         self.setWindowTitle("批量补分割")
-        self.setMinimumWidth(480)
+        apply_dialog_chrome(self, min_width=500)
         self._setup_ui()
 
     def _setup_ui(self) -> None:
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(12)
+
         n_frames = len(self._jobs)
         n_boxes = sum(len(j.get("pairs") or []) for j in self._jobs)
-        self._info = QLabel(
-            f"将对 {n_frames} 张已有检测框的图片补全多边形（共 {n_boxes} 个框）。\n"
-            "SAM3 将按需加载并在会话内常驻。"
-        )
-        self._info.setWordWrap(True)
-        layout.addWidget(self._info)
 
-        self._progress_label = QLabel("")
+        layout.addWidget(
+            make_dialog_header(
+                "批量补分割",
+                "使用 SAM3 为已有检测框批量生成精细多边形分割轮廓",
+                self,
+            )
+        )
+
+        summary_card = make_card_frame(self)
+        s_layout = QVBoxLayout(summary_card)
+        s_layout.setContentsMargins(14, 12, 14, 12)
+        s_layout.setSpacing(4)
+        self._info = QLabel(
+            f"待处理范围：{n_frames} 张影像 · {n_boxes} 个检测框",
+            summary_card,
+        )
+        self._info.setStyleSheet(
+            f"color: {INK_PRIMARY}; font-size: 13px; font-weight: 600; background: transparent;"
+        )
+        sub_note = QLabel("SAM3 将按需加载并在当前会话内常驻，避免重复读盘。", summary_card)
+        sub_note.setStyleSheet(f"color: {INK_SECONDARY}; font-size: 11.5px; background: transparent;")
+        s_layout.addWidget(self._info)
+        s_layout.addWidget(sub_note)
+        layout.addWidget(summary_card)
+
+        self._progress_label = QLabel("就绪", self)
+        self._progress_label.setStyleSheet(
+            f"color: {INK_SECONDARY}; font-size: 12px; background: transparent;"
+        )
         layout.addWidget(self._progress_label)
-        self._progress_bar = QProgressBar()
+
+        self._progress_bar = QProgressBar(self)
+        self._progress_bar.setFixedHeight(8)
         self._progress_bar.hide()
         layout.addWidget(self._progress_bar)
 
-        self._log = QTextEdit()
+        layout.addWidget(make_section_label("执行日志", self))
+        self._log = QTextEdit(self)
         self._log.setReadOnly(True)
         self._log.setMaximumHeight(160)
+        self._log.setStyleSheet(f"font-family: {FONT_MONO}; font-size: 11.5px;")
         layout.addWidget(self._log)
 
         btn_row = QHBoxLayout()
-        self._run_btn = QPushButton("开始补分割")
+        btn_row.setSpacing(8)
+        self._run_btn = QPushButton("开始补分割", self)
+        set_button_role(self._run_btn, "primary")
         self._run_btn.clicked.connect(self._on_run)
         btn_row.addWidget(self._run_btn)
-        self._buttons = QDialogButtonBox(QDialogButtonBox.Cancel | QDialogButtonBox.Ok)
-        self._buttons.button(QDialogButtonBox.Ok).setEnabled(False)
+        btn_row.addStretch(1)
+
+        self._buttons = QDialogButtonBox(QDialogButtonBox.Cancel | QDialogButtonBox.Ok, self)
+        ok_btn = self._buttons.button(QDialogButtonBox.Ok)
+        cancel_btn = self._buttons.button(QDialogButtonBox.Cancel)
+        ok_btn.setText("应用结果")
+        cancel_btn.setText("取消")
+        set_button_role(ok_btn, "accent-jade")
+        set_button_role(cancel_btn, "secondary")
+        ok_btn.setEnabled(False)
         self._buttons.accepted.connect(self.accept)
         self._buttons.rejected.connect(self._on_cancel)
         btn_row.addWidget(self._buttons)

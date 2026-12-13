@@ -39,6 +39,15 @@ from ..models.detector_protocol import (
     filter_detections_by_project_classes,
     resolve_detector_handle,
 )
+from ..styles.theme_tokens import ACCENT_CINNABAR, ACCENT_JADE, FONT_MONO, INK_SECONDARY
+from .dialog_chrome import (
+    apply_dialog_chrome,
+    make_card_frame,
+    make_dialog_header,
+    make_notice_banner,
+    make_section_label,
+    set_button_role,
+)
 
 # 配置日志
 logger = logging.getLogger(__name__)
@@ -578,137 +587,169 @@ class AutoAnnotateDialog(QDialog):
     def _setup_ui(self):
         """设置UI"""
         self.setWindowTitle("自动标注图像")
-        self.setMinimumWidth(500)
+        apply_dialog_chrome(self, min_width=560)
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(10)
 
-        # Mode selection
+        layout.addWidget(
+            make_dialog_header(
+                "AI 自动标注",
+                "支持单张或全数据集批量检测，并可选联动 SAM3 分割与数据集划分",
+                self,
+            )
+        )
+
+        # ---- Mode + Prompt + Thresholds Card ----
+        param_card = make_card_frame(self)
+        p_layout = QVBoxLayout(param_card)
+        p_layout.setContentsMargins(14, 12, 14, 12)
+        p_layout.setSpacing(8)
+
         mode_layout = QHBoxLayout()
-        mode_layout.addWidget(QLabel("处理模式:"))
+        mode_layout.addWidget(make_section_label("处理模式", param_card))
+        mode_layout.addSpacing(8)
         self.mode_group = QButtonGroup(self)
-        self.single_mode_btn = QRadioButton("单张图片")
-        self.batch_mode_btn = QRadioButton("批量处理所有图片")
+        self.single_mode_btn = QRadioButton("单张图片", param_card)
+        self.batch_mode_btn = QRadioButton("批量处理所有图片", param_card)
         self.single_mode_btn.setChecked(True)
         self.mode_group.addButton(self.single_mode_btn, 0)
         self.mode_group.addButton(self.batch_mode_btn, 1)
         self.single_mode_btn.toggled.connect(self._on_mode_changed)
         mode_layout.addWidget(self.single_mode_btn)
         mode_layout.addWidget(self.batch_mode_btn)
-        layout.addLayout(mode_layout)
+        mode_layout.addStretch(1)
+        p_layout.addLayout(mode_layout)
 
-        # Prompt input
-        layout.addWidget(QLabel("文本提示 (逗号分隔):"))
-        self.prompt_input = QLineEdit()
+        p_layout.addWidget(make_section_label("文本提示词（逗号分隔）", param_card))
+        self.prompt_input = QLineEdit(param_card)
         self.prompt_input.setPlaceholderText("例如: person, car, dog")
         self.prompt_input.setText("person, car, bicycle")
-        layout.addWidget(self.prompt_input)
+        p_layout.addWidget(self.prompt_input)
 
-        # Thresholds
+        # Thresholds grid
         thresh_layout = QHBoxLayout()
-        thresh_layout.addWidget(QLabel("框阈值:"))
-        self.box_threshold = QSpinBox()
+        thresh_layout.setSpacing(8)
+        thresh_layout.addWidget(QLabel("框阈值:", param_card))
+        self.box_threshold = QSpinBox(param_card)
         self.box_threshold.setRange(1, 100)
         self.box_threshold.setValue(25)
         self.box_threshold.setSuffix("%")
         self.box_threshold.setSingleStep(5)
         thresh_layout.addWidget(self.box_threshold)
 
-        thresh_layout.addWidget(QLabel("文本阈值:"))
-        self.text_threshold = QSpinBox()
+        thresh_layout.addWidget(QLabel("文本阈值:", param_card))
+        self.text_threshold = QSpinBox(param_card)
         self.text_threshold.setRange(1, 100)
         self.text_threshold.setValue(25)
         self.text_threshold.setSuffix("%")
         self.text_threshold.setSingleStep(5)
         thresh_layout.addWidget(self.text_threshold)
-        layout.addLayout(thresh_layout)
 
-        # 模型类型提示
-        self._model_hint_label = QLabel()
-        detector = resolve_detector_handle(
-            grounding=self._model,
-            model_ctrl=self._model_ctrl,
-        )
-        if detector is not None and hasattr(detector, "class_names_list"):
-            self._model_hint_label.setText("当前为自定义 YOLO ONNX，使用模型内类别，无需文本提示")
-            self._model_hint_label.setStyleSheet("color: #FF9800; font-style: italic;")
-            self.prompt_input.setPlaceholderText("YOLO ONNX 预标可留空；文本提示仅用于开放词汇检测器")
-        layout.addWidget(self._model_hint_label)
-
-        unmatched_row = QHBoxLayout()
-        unmatched_row.addWidget(QLabel("未知类别:"))
-        self._unmatched_combo = QComboBox()
+        thresh_layout.addWidget(QLabel("未知类别:", param_card))
+        self._unmatched_combo = QComboBox(param_card)
         self._unmatched_combo.addItem("创建新类", UNMATCHED_CREATE)
         self._unmatched_combo.addItem("跳过未知类", UNMATCHED_SKIP)
-        unmatched_row.addWidget(self._unmatched_combo)
-        unmatched_row.addStretch()
-        layout.addLayout(unmatched_row)
+        thresh_layout.addWidget(self._unmatched_combo)
+        p_layout.addLayout(thresh_layout)
 
-        # NMS and IOU thresholds
+        # NMS / IOU / SAM3 thresholds
         nms_layout = QHBoxLayout()
-        nms_layout.addWidget(QLabel("NMS 阈值:"))
-        self.nms_threshold = QSpinBox()
+        nms_layout.setSpacing(8)
+        nms_layout.addWidget(QLabel("NMS:", param_card))
+        self.nms_threshold = QSpinBox(param_card)
         self.nms_threshold.setRange(10, 100)
-        self.nms_threshold.setValue(50)  # 默认50%，行业标准阈值，过滤高度重叠框
+        self.nms_threshold.setValue(50)
         self.nms_threshold.setSuffix("%")
         self.nms_threshold.setSingleStep(5)
         self.nms_threshold.setToolTip("非极大值抑制阈值，100%禁用。IOU > 此值时过滤重叠框")
         nms_layout.addWidget(self.nms_threshold)
 
-        nms_layout.addWidget(QLabel("IOU 阈值:"))
-        self.iou_threshold = QSpinBox()
+        nms_layout.addWidget(QLabel("IOU:", param_card))
+        self.iou_threshold = QSpinBox(param_card)
         self.iou_threshold.setRange(10, 95)
         self.iou_threshold.setValue(50)
         self.iou_threshold.setSuffix("%")
         self.iou_threshold.setSingleStep(5)
         self.iou_threshold.setToolTip("IoU 阈值，用于 NMS 判断两个框的重叠程度")
         nms_layout.addWidget(self.iou_threshold)
-        layout.addLayout(nms_layout)
 
-        sam_layout = QHBoxLayout()
-        sam_layout.addWidget(QLabel("SAM3对齐IoU:"))
-        self.sam_alignment_iou_threshold = QSpinBox()
+        nms_layout.addWidget(QLabel("SAM对齐:", param_card))
+        self.sam_alignment_iou_threshold = QSpinBox(param_card)
         self.sam_alignment_iou_threshold.setRange(1, 95)
         self.sam_alignment_iou_threshold.setValue(10)
         self.sam_alignment_iou_threshold.setSuffix("%")
         self.sam_alignment_iou_threshold.setSingleStep(5)
-        self.sam_alignment_iou_threshold.setToolTip("GroundingDINO框与SAM3框的匹配IoU阈值")
-        sam_layout.addWidget(self.sam_alignment_iou_threshold)
+        nms_layout.addWidget(self.sam_alignment_iou_threshold)
 
-        sam_layout.addWidget(QLabel("SAM3置信度:"))
-        self.sam_confidence_threshold = QSpinBox()
+        nms_layout.addWidget(QLabel("SAM阈值:", param_card))
+        self.sam_confidence_threshold = QSpinBox(param_card)
         self.sam_confidence_threshold.setRange(1, 100)
         self.sam_confidence_threshold.setValue(25)
         self.sam_confidence_threshold.setSuffix("%")
         self.sam_confidence_threshold.setSingleStep(5)
-        self.sam_confidence_threshold.setToolTip("SAM3内部mask过滤阈值，过高会导致0 mask")
-        sam_layout.addWidget(self.sam_confidence_threshold)
-        layout.addLayout(sam_layout)
+        nms_layout.addWidget(self.sam_confidence_threshold)
+        p_layout.addLayout(nms_layout)
+
+        # Options row
+        opts_row = QHBoxLayout()
+        opts_row.setSpacing(14)
+        self.use_gpu = QCheckBox("使用 GPU (AMP)", param_card)
+        self.use_gpu.setChecked(True)
+        self.use_gpu.setToolTip("启用 CUDA autocast（AMP）。取消后仍用 GPU，但关闭半精度运算")
+        opts_row.addWidget(self.use_gpu)
+
+        self._segmentation_checkbox = QCheckBox("同时生成多边形（更慢）", param_card)
+        self._segmentation_checkbox.setChecked(False)
+        self._segmentation_checkbox.setEnabled(True)
+        self._segmentation_checkbox.setToolTip("将额外调用 SAM3 生成多边形，推荐先出框再补分割")
+        opts_row.addWidget(self._segmentation_checkbox)
+
+        self.prompt_enhance_check = QCheckBox("启用提示词增强", param_card)
+        self.prompt_enhance_check.setChecked(False)
+        self.prompt_enhance_check.setToolTip("使用同义词扩展增强检测效果，包含遥感领域专用词库")
+        opts_row.addWidget(self.prompt_enhance_check)
+        opts_row.addStretch(1)
+        p_layout.addLayout(opts_row)
+
+        layout.addWidget(param_card)
+
+        self._model_hint_label = make_notice_banner("", tone="amber", parent=self)
+        detector = resolve_detector_handle(
+            grounding=self._model,
+            model_ctrl=self._model_ctrl,
+        )
+        if detector is not None and hasattr(detector, "class_names_list"):
+            self._model_hint_label.setText("当前为自定义 YOLO ONNX，使用模型内类别，无需文本提示")
+            self.prompt_input.setPlaceholderText("YOLO ONNX 预标可留空；文本提示仅用于开放词汇检测器")
+        else:
+            self._model_hint_label.setVisible(False)
+        layout.addWidget(self._model_hint_label)
 
         # ── Dataset Split Config ──────────────────────────────────────────────
-        split_group = QGroupBox("数据集划分 (批量模式)")
+        split_group = QGroupBox("数据集划分（批量模式）", self)
         split_group.setCheckable(True)
         split_group.setChecked(True)
         self.split_group = split_group
         split_layout = QVBoxLayout(split_group)
-        split_layout.setContentsMargins(6, 4, 6, 4)
-        split_layout.setSpacing(4)
+        split_layout.setContentsMargins(12, 10, 12, 10)
+        split_layout.setSpacing(6)
 
-        # Preset buttons row
         preset_row = QHBoxLayout()
-        preset_row.addWidget(QLabel("预设:"))
+        preset_row.addWidget(QLabel("预设:", split_group))
         for label, vals in [("8:1:1", (80, 10, 10)), ("8:2:0", (80, 20, 0)), ("7:2:1", (70, 20, 10)), ("全部Train", (100, 0, 0))]:
-            btn = QPushButton(label)
-            btn.setFixedHeight(22)
-            btn.setStyleSheet("padding: 0 4px;")
+            btn = QPushButton(label, split_group)
+            btn.setFixedHeight(24)
+            btn.setStyleSheet("padding: 0 8px;")
             btn.clicked.connect(lambda _=False, v=vals: self._apply_split_preset(*v))
             preset_row.addWidget(btn)
         preset_row.addStretch()
         split_layout.addLayout(preset_row)
 
-        # Ratio spinboxes row
         ratio_row = QHBoxLayout()
-        ratio_row.addWidget(QLabel("Train:"))
-        self.split_train = QSpinBox()
+        ratio_row.addWidget(QLabel("Train:", split_group))
+        self.split_train = QSpinBox(split_group)
         self.split_train.setRange(0, 100)
         self.split_train.setValue(80)
         self.split_train.setSuffix("%")
@@ -716,8 +757,8 @@ class AutoAnnotateDialog(QDialog):
         self.split_train.valueChanged.connect(self._on_split_changed)
         ratio_row.addWidget(self.split_train)
 
-        ratio_row.addWidget(QLabel("Val:"))
-        self.split_val = QSpinBox()
+        ratio_row.addWidget(QLabel("Val:", split_group))
+        self.split_val = QSpinBox(split_group)
         self.split_val.setRange(0, 100)
         self.split_val.setValue(10)
         self.split_val.setSuffix("%")
@@ -725,8 +766,8 @@ class AutoAnnotateDialog(QDialog):
         self.split_val.valueChanged.connect(self._on_split_changed)
         ratio_row.addWidget(self.split_val)
 
-        ratio_row.addWidget(QLabel("Test:"))
-        self.split_test = QSpinBox()
+        ratio_row.addWidget(QLabel("Test:", split_group))
+        self.split_test = QSpinBox(split_group)
         self.split_test.setRange(0, 100)
         self.split_test.setValue(10)
         self.split_test.setSuffix("%")
@@ -734,85 +775,56 @@ class AutoAnnotateDialog(QDialog):
         self.split_test.valueChanged.connect(self._on_split_changed)
         ratio_row.addWidget(self.split_test)
 
-        # Sum indicator
-        self.split_sum_label = QLabel("= 100% ✓")
-        self.split_sum_label.setStyleSheet("color: #4CAF50;")
+        self.split_sum_label = QLabel("= 100% ✓", split_group)
+        self.split_sum_label.setStyleSheet(
+            f"color: {ACCENT_JADE}; font-family: {FONT_MONO}; font-weight: 700; background: transparent;"
+        )
         ratio_row.addWidget(self.split_sum_label)
         ratio_row.addStretch()
         split_layout.addLayout(ratio_row)
 
-        # Random seed checkbox
         seed_row = QHBoxLayout()
-        self.split_fixed_seed = QCheckBox("固定随机种子 (可复现)")
+        self.split_fixed_seed = QCheckBox("固定随机种子 (可复现)", split_group)
         self.split_fixed_seed.setChecked(True)
         seed_row.addWidget(self.split_fixed_seed)
         seed_row.addStretch()
         split_layout.addLayout(seed_row)
-
         layout.addWidget(split_group)
-        # ─────────────────────────────────────────────────────────────────────
 
-        # GPU checkbox
-        self.use_gpu = QCheckBox("使用 GPU (AMP)")
-        self.use_gpu.setChecked(True)
-        self.use_gpu.setToolTip(
-            "启用 CUDA autocast（AMP）。取消后仍用 GPU，但关闭半精度运算；"
-            "不重新加载权重。"
-        )
-        layout.addWidget(self.use_gpu)
-
-        self._segmentation_checkbox = QCheckBox("同时生成多边形（更慢）")
-        self._segmentation_checkbox.setChecked(False)
-        # Allow checking even when SAM is not loaded yet; ModelController loads on demand.
-        self._segmentation_checkbox.setEnabled(True)
-        self._segmentation_checkbox.setToolTip(
-            "将额外加载/调用 SAM3 生成多边形，显著增加耗时。\n"
-            "推荐先只出框，再用工具菜单「补分割」。"
-        )
-        layout.addWidget(self._segmentation_checkbox)
-
-        # Prompt enhancement checkbox
-        enhance_layout = QHBoxLayout()
-        self.prompt_enhance_check = QCheckBox("启用提示词增强")
-        self.prompt_enhance_check.setChecked(False)
-        self.prompt_enhance_check.setToolTip("使用同义词扩展增强检测效果，包含遥感领域专用词库")
-        enhance_layout.addWidget(self.prompt_enhance_check)
-        enhance_layout.addStretch()
-        layout.addLayout(enhance_layout)
-
-        # Initialize prompt enhancer
         self._prompt_enhancer = PromptEnhancer(enable_remote_sensing=True)
 
-        # Batch info label
-        self.batch_info_label = QLabel("")
+        self.batch_info_label = QLabel("", self)
+        self.batch_info_label.setStyleSheet(f"color: {INK_SECONDARY}; font-size: 12px; background: transparent;")
         self.batch_info_label.setVisible(False)
         layout.addWidget(self.batch_info_label)
 
-        # Progress
-        self.progress_label = QLabel("")
+        self.progress_label = QLabel("", self)
+        self.progress_label.setStyleSheet(f"color: {INK_SECONDARY}; font-size: 11.5px; background: transparent;")
         layout.addWidget(self.progress_label)
 
-        self.progress_bar = QProgressBar()
+        self.progress_bar = QProgressBar(self)
         self.progress_bar.setRange(0, 0)
+        self.progress_bar.setFixedHeight(8)
         self.progress_bar.hide()
         layout.addWidget(self.progress_bar)
 
-        # Log
-        layout.addWidget(QLabel("日志:"))
-        self.log_text = QTextEdit()
-        self.log_text.setMaximumHeight(100)
+        layout.addWidget(make_section_label("运行日志", self))
+        self.log_text = QTextEdit(self)
+        self.log_text.setMaximumHeight(96)
         self.log_text.setReadOnly(True)
+        self.log_text.setStyleSheet(f"font-family: {FONT_MONO}; font-size: 11px;")
         layout.addWidget(self.log_text)
 
-        # Buttons
         btn_layout = QHBoxLayout()
-        self.run_btn = QPushButton("▶ 运行")
-        self.run_btn.clicked.connect(self._on_run)
-        self.cancel_btn = QPushButton("取消")
-        self.cancel_btn.clicked.connect(self._on_cancel)
         btn_layout.addStretch()
-        btn_layout.addWidget(self.run_btn)
+        self.cancel_btn = QPushButton("取消", self)
+        set_button_role(self.cancel_btn, "secondary")
+        self.cancel_btn.clicked.connect(self._on_cancel)
+        self.run_btn = QPushButton("开始运行", self)
+        set_button_role(self.run_btn, "primary")
+        self.run_btn.clicked.connect(self._on_run)
         btn_layout.addWidget(self.cancel_btn)
+        btn_layout.addWidget(self.run_btn)
         layout.addLayout(btn_layout)
 
     def _set_single_mode(self):
@@ -854,10 +866,14 @@ class AutoAnnotateDialog(QDialog):
         total = self.split_train.value() + self.split_val.value() + self.split_test.value()
         if total == 100:
             self.split_sum_label.setText("= 100% ✓")
-            self.split_sum_label.setStyleSheet("color: #4CAF50;")
+            self.split_sum_label.setStyleSheet(
+                f"color: {ACCENT_JADE}; font-family: {FONT_MONO}; font-weight: 700; background: transparent;"
+            )
         else:
             self.split_sum_label.setText(f"= {total}%  ✗")
-            self.split_sum_label.setStyleSheet("color: #f44336;")
+            self.split_sum_label.setStyleSheet(
+                f"color: {ACCENT_CINNABAR}; font-family: {FONT_MONO}; font-weight: 700; background: transparent;"
+            )
 
     def _compute_split(self, image_files: List[Path]) -> Dict[int, str]:
         """计算 train/val/test 划分，返回 {index: split_name}"""

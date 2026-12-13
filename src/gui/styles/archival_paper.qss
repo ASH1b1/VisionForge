@@ -16,6 +16,10 @@ QWidget {
     color: #18181B;
 }
 
+QFrame#dialogCard QLabel {
+    background: transparent;
+}
+
 /* ==================== Buttons & Semantic Roles ==================== */
 
 QPushButton {

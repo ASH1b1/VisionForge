@@ -49,10 +49,12 @@ from .controllers.model_controller import ModelController
 from .controllers.playback_controller import PlaybackController
 from .controllers.quick_detect_runner import QuickDetectWorker
 from .controllers.sam_click_controller import SamClickController
+from .dialogs.about_dialog import AboutDialog
 from .dialogs.auto_annotate_dialog import AutoAnnotateDialog
 from .dialogs.detect_dialog import DetectDialog
 from .dialogs.image_resize_dialog import ImageResizeDialog
 from .dialogs.image_split_dialog import ImageSplitDialog
+from .dialogs.model_status_dialog import ModelStatusDialog
 from .dialogs.process_video_dialog import ProcessVideoDialog
 from .dialogs.refine_segmentation_dialog import (
     RefineSegmentationDialog,
@@ -60,6 +62,7 @@ from .dialogs.refine_segmentation_dialog import (
     _prompt_from_class_names,
 )
 from .dialogs.replace_class_dialog import ReplaceClassDialog
+from .dialogs.shortcuts_dialog import ShortcutsDialog
 from .managers.shortcut_manager import ShortcutManager
 from .models.app_state import AppStateManager
 from .models.detection_state import AppMode
@@ -2503,47 +2506,23 @@ class MainWindow(QMainWindow):
         self._show_status("自定义 YOLO 已卸载", 3000)
 
     def _show_model_status(self):
-        status = self.model_ctrl.get_model_status()
-        grounding_loaded = status["grounding_dino"]
-        sam_loaded = status["sam3"]
-        sam_error = None
-        sam_model = self.model_ctrl.get_sam_model()
-        if sam_model is not None and not sam_loaded:
-            sam_error = sam_model.get_last_error()
-
-        lines = [
-            f"GroundingDINO: {'已加载' if grounding_loaded else '未加载'}",
-            f"自定义 YOLO: {'已加载' if status.get('onnx_yolo', False) else '未加载'}",
-            f"SAM3: {'已加载' if sam_loaded else '未加载'}",
-        ]
-        if sam_error:
-            lines.append(f"SAM3 错误: {sam_error}")
-        QMessageBox.information(self, "模型状态", "\n".join(lines))
+        dlg = ModelStatusDialog(
+            self.model_ctrl,
+            on_load_grounding=self._load_grounding_model,
+            on_unload_grounding=self._unload_grounding_model,
+            on_load_sam=self._load_sam_model,
+            on_unload_sam=self._unload_sam_model,
+            on_load_yolo=self._load_onnx_yolo_model,
+            on_unload_yolo=self._unload_onnx_yolo_model,
+            parent=self,
+        )
+        dlg.exec()
 
     def _show_shortcuts(self):
-        shortcuts_text = """
-        <h3>键盘快捷键</h3>
-        <table>
-        <tr><td><b>Ctrl+O</b></td><td>打开视频</td></tr>
-        <tr><td><b>Ctrl+Shift+O</b></td><td>打开图片目录</td></tr>
-        <tr><td><b>Ctrl+S</b></td><td>保存</td></tr>
-        <tr><td><b>Ctrl+Shift+P</b></td><td>打开项目</td></tr>
-        <tr><td><b>←/→</b></td><td>上一帧/下一帧</td></tr>
-        <tr><td><b>Space</b></td><td>播放/暂停</td></tr>
-        <tr><td><b>Home/End</b></td><td>首帧/末帧</td></tr>
-        <tr><td><b>Ctrl+Z</b></td><td>撤销</td></tr>
-        <tr><td><b>Ctrl+Y</b></td><td>重做</td></tr>
-        <tr><td><b>Delete</b></td><td>删除选中</td></tr>
-        <tr><td><b>A</b></td><td>SAM 点选</td></tr>
-        <tr><td><b>Ctrl+B</b></td><td>切换资源管理器</td></tr>
-        <tr><td><b>Ctrl+Shift+B</b></td><td>切换检查器</td></tr>
-        <tr><td><b>F11</b></td><td>全屏</td></tr>
-        </table>
-        """
-        QMessageBox.about(self, "快捷键", shortcuts_text)
+        ShortcutsDialog(self).exec()
 
     def _show_about(self):
-        QMessageBox.about(self, "关于", self._product.about_html)
+        AboutDialog(self).exec()
 
     def _export_logs(self):
         log_data = {

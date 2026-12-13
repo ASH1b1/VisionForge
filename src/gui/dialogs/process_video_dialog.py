@@ -4,9 +4,18 @@
 批处理与自动标注共用 process_raw_detections（NMS + 质量过滤）。
 """
 from PySide6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QFormLayout,
-    QLineEdit, QSpinBox, QDoubleSpinBox, QCheckBox,
-    QPushButton, QProgressBar, QLabel, QGroupBox, QMessageBox
+    QCheckBox,
+    QDialog,
+    QDoubleSpinBox,
+    QFormLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QProgressBar,
+    QPushButton,
+    QSpinBox,
+    QVBoxLayout,
 )
 from PySide6.QtCore import Qt, QThread, Signal
 from pathlib import Path
@@ -18,9 +27,17 @@ try:
     from ...utils.annotation_processor import process_raw_detections
 except ImportError:
     from utils.annotation_processor import process_raw_detections
+from ..styles.theme_tokens import FONT_MONO, INK_PRIMARY, INK_SECONDARY
 from ..utils.class_utils import display_class_name, normalize_class_name
 from ..models.auto_annotation_result import AutoAnnotationResult
 from ..models.grounding_dino_model import GroundingDINOModel
+from .dialog_chrome import (
+    apply_dialog_chrome,
+    make_card_frame,
+    make_dialog_header,
+    make_section_label,
+    set_button_role,
+)
 class VideoProcessThread(QThread):
     """视频处理后台线程（完整后处理管线）"""
     progress = Signal(int, str)  # progress, message
@@ -273,109 +290,129 @@ class ProcessVideoDialog(QDialog):
 
     def _setup_ui(self):
         self.setWindowTitle("处理视频 - GroundingDINO")
-        self.setMinimumWidth(500)
+        apply_dialog_chrome(self, min_width=520)
         self.setModal(True)
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(12)
 
-        # 视频信息
-        info_group = QGroupBox("视频信息")
-        info_layout = QFormLayout()
-        self.video_label = QLabel(Path(self.video_path).name)
-        info_layout.addRow("文件:", self.video_label)
+        layout.addWidget(
+            make_dialog_header("视频抽帧与推理", "按采样间隔抽取视频帧并运行 GroundingDINO 检测", self)
+        )
 
-        # 获取视频信息
+        # 视频元数据卡片
+        info_card = make_card_frame(self)
+        info_layout = QVBoxLayout(info_card)
+        info_layout.setContentsMargins(14, 10, 14, 10)
+        info_layout.setSpacing(4)
+        self.video_label = QLabel(Path(self.video_path).name, info_card)
+        self.video_label.setStyleSheet(
+            f"color: {INK_PRIMARY}; font-size: 13px; font-weight: 700; background: transparent;"
+        )
+        info_layout.addWidget(self.video_label)
+
+        meta_text = "视频信息读取中"
         cap = cv2.VideoCapture(self.video_path)
         if cap.isOpened():
             frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
             fps = cap.get(cv2.CAP_PROP_FPS)
             duration = frames / fps if fps > 0 else 0
-            info_layout.addRow("总帧数:", QLabel(str(frames)))
-            info_layout.addRow("帧率:", QLabel(f"{fps:.2f}"))
-            info_layout.addRow("时长:", QLabel(f"{duration:.2f}s"))
+            meta_text = f"总帧数 {frames} · 帧率 {fps:.2f} fps · 时长 {duration:.2f}s"
             cap.release()
+        meta_lbl = QLabel(meta_text, info_card)
+        meta_lbl.setStyleSheet(
+            f"color: {INK_SECONDARY}; font-family: {FONT_MONO}; font-size: 11.5px; background: transparent;"
+        )
+        info_layout.addWidget(meta_lbl)
+        layout.addWidget(info_card)
 
-        info_group.setLayout(info_layout)
-        layout.addWidget(info_group)
+        # 参数设置卡片
+        param_card = make_card_frame(self)
+        param_outer = QVBoxLayout(param_card)
+        param_outer.setContentsMargins(14, 12, 14, 12)
+        param_outer.setSpacing(8)
+        param_outer.addWidget(make_section_label("推理参数", param_card))
 
-        # 参数设置
-        param_group = QGroupBox("推理参数")
         param_layout = QFormLayout()
+        param_layout.setSpacing(8)
 
-        # 类别提示
-        self.class_prompt = QLineEdit("car, person, bicycle")
+        self.class_prompt = QLineEdit("car, person, bicycle", param_card)
         self.class_prompt.setPlaceholderText("用逗号分隔的类别列表 (英文)")
         param_layout.addRow("类别提示:", self.class_prompt)
 
-        # 采样间隔
-        self.sample_interval = QSpinBox()
+        self.sample_interval = QSpinBox(param_card)
         self.sample_interval.setRange(1, 300)
         self.sample_interval.setValue(30)
         self.sample_interval.setSuffix(" 帧")
         param_layout.addRow("采样间隔:", self.sample_interval)
 
-        # Box 阈值
-        self.box_threshold = QDoubleSpinBox()
+        self.box_threshold = QDoubleSpinBox(param_card)
         self.box_threshold.setRange(0.0, 1.0)
         self.box_threshold.setValue(0.35)
         self.box_threshold.setSingleStep(0.05)
         self.box_threshold.setDecimals(2)
         param_layout.addRow("Box 阈值:", self.box_threshold)
 
-        # Text 阈值
-        self.text_threshold = QDoubleSpinBox()
+        self.text_threshold = QDoubleSpinBox(param_card)
         self.text_threshold.setRange(0.0, 1.0)
         self.text_threshold.setValue(0.25)
         self.text_threshold.setSingleStep(0.05)
         self.text_threshold.setDecimals(2)
         param_layout.addRow("Text 阈值:", self.text_threshold)
 
-        # NMS（与自动标注 / Detect 共用后处理）
-        self.nms_threshold = QDoubleSpinBox()
+        self.nms_threshold = QDoubleSpinBox(param_card)
         self.nms_threshold.setRange(0.0, 1.0)
         self.nms_threshold.setValue(0.5)
         self.nms_threshold.setSingleStep(0.05)
         self.nms_threshold.setDecimals(2)
         param_layout.addRow("NMS 阈值:", self.nms_threshold)
 
-        # GPU 加速
-        self.gpu_checkbox = QCheckBox("使用 GPU 加速 (AMP)")
+        self.gpu_checkbox = QCheckBox("使用 GPU 加速 (AMP)", param_card)
         self.gpu_checkbox.setChecked(True)
         param_layout.addRow("", self.gpu_checkbox)
 
-        self.export_json_checkbox = QCheckBox("同时导出 detections.json（含置信度）")
+        self.export_json_checkbox = QCheckBox("同时导出 detections.json（含置信度）", param_card)
         self.export_json_checkbox.setChecked(False)
         param_layout.addRow("", self.export_json_checkbox)
 
-        param_group.setLayout(param_layout)
-        layout.addWidget(param_group)
+        param_outer.addLayout(param_layout)
+        layout.addWidget(param_card)
 
-        # 输出目录
         output_layout = QHBoxLayout()
-        output_layout.addWidget(QLabel("输出目录:"))
-        self.output_label = QLabel(str(self.output_dir))
-        self.output_label.setStyleSheet("color: gray;")
-        output_layout.addWidget(self.output_label)
+        output_lbl = QLabel("输出目录:", self)
+        output_lbl.setStyleSheet(f"color: {INK_SECONDARY}; font-size: 11.5px; background: transparent;")
+        output_layout.addWidget(output_lbl)
+        self.output_label = QLabel(str(self.output_dir), self)
+        self.output_label.setStyleSheet(
+            f"color: {INK_SECONDARY}; font-family: {FONT_MONO}; font-size: 11.5px; background: transparent;"
+        )
+        output_layout.addWidget(self.output_label, stretch=1)
         layout.addLayout(output_layout)
 
-        # 进度条
-        self.progress_bar = QProgressBar()
+        self.progress_bar = QProgressBar(self)
+        self.progress_bar.setFixedHeight(8)
         self.progress_bar.setVisible(False)
         layout.addWidget(self.progress_bar)
 
-        self.status_label = QLabel()
+        self.status_label = QLabel(self)
+        self.status_label.setStyleSheet(f"color: {INK_SECONDARY}; font-size: 12px; background: transparent;")
         self.status_label.setVisible(False)
         layout.addWidget(self.status_label)
 
-        # 按钮
         button_layout = QHBoxLayout()
-        self.start_btn = QPushButton("开始处理")
-        self.start_btn.clicked.connect(self._start_processing)
-        self.cancel_btn = QPushButton("取消")
+        button_layout.addStretch(1)
+        self.cancel_btn = QPushButton("取消", self)
+        set_button_role(self.cancel_btn, "secondary")
         self.cancel_btn.clicked.connect(self.reject)
         self.cancel_btn.setEnabled(False)
-        button_layout.addWidget(self.start_btn)
+
+        self.start_btn = QPushButton("开始处理", self)
+        set_button_role(self.start_btn, "primary")
+        self.start_btn.clicked.connect(self._start_processing)
+
         button_layout.addWidget(self.cancel_btn)
+        button_layout.addWidget(self.start_btn)
         layout.addLayout(button_layout)
 
     def _start_processing(self):

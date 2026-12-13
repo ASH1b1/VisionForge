@@ -1,16 +1,26 @@
 # src/gui/dialogs/__init__.py
-from .process_video_dialog import ProcessVideoDialog
+from .about_dialog import AboutDialog
 from .auto_annotate_dialog import AutoAnnotateDialog
-from .replace_class_dialog import ReplaceClassDialog
-from .refine_segmentation_dialog import RefineSegmentationDialog
+from .detect_dialog import DetectDialog
 from .image_resize_dialog import ImageResizeDialog
 from .image_split_dialog import ImageSplitDialog
+from .model_status_dialog import ModelStatusDialog
+from .process_video_dialog import ProcessVideoDialog
+from .refine_segmentation_dialog import RefineSegmentationDialog
+from .replace_class_dialog import ReplaceClassDialog
+from .shortcuts_dialog import ShortcutsDialog
+from .split_config_dialog import SplitConfigDialog
 
 __all__ = [
-    "ProcessVideoDialog",
+    "AboutDialog",
     "AutoAnnotateDialog",
-    "ReplaceClassDialog",
-    "RefineSegmentationDialog",
+    "DetectDialog",
     "ImageResizeDialog",
     "ImageSplitDialog",
+    "ModelStatusDialog",
+    "ProcessVideoDialog",
+    "RefineSegmentationDialog",
+    "ReplaceClassDialog",
+    "ShortcutsDialog",
+    "SplitConfigDialog",
 ]
