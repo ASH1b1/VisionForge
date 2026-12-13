@@ -7,6 +7,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QDialog,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -17,7 +18,10 @@ from PySide6.QtWidgets import (
 from src.product_config import get_product_config
 
 from ..styles.theme_tokens import (
+    ACCENT_CINNABAR,
+    ACCENT_CINNABAR_TINT,
     BG_PAPER_HOVER,
+    BORDER_HAIRLINE,
     FONT_MONO,
     FONT_SERIF,
     INK_PRIMARY,
@@ -39,7 +43,7 @@ class AboutDialog(QDialog):
         super().__init__(parent)
         self._cfg = get_product_config()
         self.setWindowTitle(f"关于 {self._cfg.app_name}")
-        apply_dialog_chrome(self, min_width=480)
+        apply_dialog_chrome(self, min_width=540)
         self._setup_ui()
 
     def _load_logo(self) -> QPixmap | None:
@@ -53,6 +57,19 @@ class AboutDialog(QDialog):
                 pm = QPixmap(str(p))
                 if not pm.isNull():
                     return pm.scaled(64, 64, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        return None
+
+    def _load_wechat_qr(self) -> QPixmap | None:
+        root = Path(__file__).resolve().parents[3]
+        for rel in (
+            getattr(self._cfg, "wechat_qr_relpath", "assets/公众号.png"),
+            "assets/公众号.png",
+        ):
+            p = root / rel
+            if p.exists():
+                pm = QPixmap(str(p))
+                if not pm.isNull():
+                    return pm.scaled(104, 104, Qt.KeepAspectRatio, Qt.SmoothTransformation)
         return None
 
     def _setup_ui(self) -> None:
@@ -133,15 +150,115 @@ class AboutDialog(QDialog):
 
         layout.addWidget(card)
 
-        # Footer meta + Close button
-        footer_lbl = QLabel(
-            "技术栈: PySide6 · OpenCV · PyTorch · Transformers\n"
-            "许可协议: 自有代码 Apache License 2.0 ｜ sam3_src 遵循 Meta SAM License",
+        # WeChat Official Account QR & Support card
+        community_card = QFrame(self)
+        community_card.setObjectName("aboutCommunityCard")
+        community_card.setStyleSheet(
+            "QFrame#aboutCommunityCard { background-color: #EDE8DD; "
+            "border: 1px solid #DFD8CA; border-radius: 8px; } "
+            "QFrame#aboutCommunityCard QLabel { background: transparent; }"
+        )
+        comm_layout = QHBoxLayout(community_card)
+        comm_layout.setContentsMargins(14, 12, 14, 12)
+        comm_layout.setSpacing(16)
+
+        comm_left = QVBoxLayout()
+        comm_left.setSpacing(6)
+
+        comm_head = QHBoxLayout()
+        comm_head.setSpacing(8)
+        accent_bar = QFrame(community_card)
+        accent_bar.setFixedSize(3, 13)
+        accent_bar.setStyleSheet(
+            f"background-color: {ACCENT_CINNABAR}; border-radius: 1px; border: none;"
+        )
+        comm_head.addWidget(accent_bar)
+
+        comm_title = QLabel("反馈交流与技术支持", community_card)
+        comm_title.setStyleSheet(
+            f"color: {INK_PRIMARY}; font-size: 12.5px; font-weight: 700; background: transparent;"
+        )
+        comm_head.addWidget(comm_title)
+
+        gzh_pill = make_pill_badge(
+            "公众号 · Jade的工坊", ACCENT_CINNABAR_TINT, ACCENT_CINNABAR, community_card
+        )
+        gzh_pill.setStyleSheet(gzh_pill.styleSheet() + " border: 1px solid #EBC5BF;")
+        comm_head.addWidget(gzh_pill)
+        comm_head.addStretch(1)
+        comm_left.addLayout(comm_head)
+
+        contact_lbl = QLabel(
+            "使用过程中遇到任何问题、Bug 反馈或功能建议，欢迎扫码关注微信公众号「Jade的工坊」联系作者。",
+            community_card,
+        )
+        contact_lbl.setWordWrap(True)
+        contact_lbl.setStyleSheet(
+            f"color: {INK_PRIMARY}; font-size: 12px; background: transparent;"
+        )
+        comm_left.addWidget(contact_lbl)
+
+        tip_lbl = QLabel(
+            "关注后回复关键词 VF，可获取教程索引、版本更新与读者交流群入口。",
+            community_card,
+        )
+        tip_lbl.setWordWrap(True)
+        tip_lbl.setStyleSheet(
+            f"color: {INK_SECONDARY}; font-size: 11.5px; background: transparent;"
+        )
+        comm_left.addWidget(tip_lbl)
+        comm_left.addStretch(1)
+        comm_layout.addLayout(comm_left, stretch=1)
+
+        comm_right = QVBoxLayout()
+        comm_right.setSpacing(4)
+        comm_right.setAlignment(Qt.AlignCenter)
+
+        qr_box = QFrame(community_card)
+        qr_box.setFixedSize(116, 116)
+        qr_box.setStyleSheet(
+            f"background-color: #FFFFFF; border: 1px solid {BORDER_HAIRLINE}; border-radius: 8px;"
+        )
+        qr_box_layout = QVBoxLayout(qr_box)
+        qr_box_layout.setContentsMargins(6, 6, 6, 6)
+        qr_box_layout.setAlignment(Qt.AlignCenter)
+
+        self.qr_label = QLabel(qr_box)
+        self.qr_label.setAlignment(Qt.AlignCenter)
+        self.qr_label.setStyleSheet("background: transparent; border: none;")
+        qr_pm = self._load_wechat_qr()
+        if qr_pm is not None:
+            self.qr_label.setPixmap(qr_pm)
+        else:
+            self.qr_label.setText("二维码未找到")
+            self.qr_label.setStyleSheet(
+                f"color: {INK_SECONDARY}; font-size: 11px; background: transparent; border: none;"
+            )
+        qr_box_layout.addWidget(self.qr_label)
+        comm_right.addWidget(qr_box, alignment=Qt.AlignCenter)
+
+        qr_caption = QLabel("微信扫码关注", community_card)
+        qr_caption.setAlignment(Qt.AlignCenter)
+        qr_caption.setStyleSheet(
+            f"color: {INK_SECONDARY}; font-size: 10.5px; background: transparent;"
+        )
+        comm_right.addWidget(qr_caption)
+        comm_layout.addLayout(comm_right)
+
+        layout.addWidget(community_card)
+
+        # Footer copyright, license & tech stack + Close button
+        self.copyright_label = QLabel(
+            f"<b style='color:{INK_PRIMARY};'>Copyright © 2026 张世杰 (Zhang Shijie) · VisionForge</b><br/>"
+            "许可协议：自有代码遵循 Apache License 2.0 ｜ sam3_src 遵循 Meta SAM License ｜ 第三方依赖见 NOTICE<br/>"
+            "技术栈：PySide6 · OpenCV · PyTorch · Transformers",
             self,
         )
-        footer_lbl.setWordWrap(True)
-        footer_lbl.setStyleSheet(f"color: {INK_SECONDARY}; font-size: 11px; background: transparent;")
-        layout.addWidget(footer_lbl)
+        self.copyright_label.setWordWrap(True)
+        self.copyright_label.setStyleSheet(
+            f"color: {INK_SECONDARY}; font-size: 11px; line-height: 1.45; background: transparent;"
+        )
+        layout.addWidget(self.copyright_label)
 
         btn_row = QHBoxLayout()
         btn_row.addStretch(1)

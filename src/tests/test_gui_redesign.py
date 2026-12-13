@@ -272,3 +272,20 @@ def test_auto_annotate_dialog_redesign_controls_and_split_bar(qtbot, tmp_path: P
     assert dlg._split_bar._val == 20
     assert dlg._split_bar._test == 10
 
+
+def test_about_dialog_displays_wechat_qr_contact_and_copyright(qtbot):
+    from PySide6.QtWidgets import QLabel
+
+    dlg = AboutDialog()
+    qtbot.addWidget(dlg)
+
+    pm = dlg.qr_label.pixmap()
+    assert pm is not None and not pm.isNull()
+
+    all_text = "\n".join(lbl.text() for lbl in dlg.findChildren(QLabel))
+    assert "Jade的工坊" in all_text
+    assert "公众号" in all_text
+    assert "Copyright © 2026 张世杰" in all_text
+    assert "Apache License 2.0" in all_text
+
+

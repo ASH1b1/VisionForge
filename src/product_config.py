@@ -22,6 +22,7 @@ class ProductConfig:
     feature_product_branding: bool
     icon_relpath: str = "assets/visionforge.ico"
     app_icon_relpath: str = "src/gui/resources/app_icon.png"
+    wechat_qr_relpath: str = "assets/公众号.png"
 
     @property
     def export_tool_name(self) -> str:
@@ -52,6 +53,7 @@ _CONFIG = ProductConfig(
     feature_product_branding=True,
     icon_relpath="assets/visionforge.ico",
     app_icon_relpath="src/gui/resources/app_icon.png",
+    wechat_qr_relpath="assets/公众号.png",
 )
 
 
