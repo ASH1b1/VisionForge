@@ -96,7 +96,8 @@ At minimum, download the offline GroundingDINO weights before first launch:
 ```powershell
 mkdir models\grounding_dino
 huggingface-cli download IDEA-Research/grounding-dino-base `
-  --local-dir models\grounding_dino\models--IDEA-Research--grounding-dino-base `
+  --revision 12bdfa3120f3e7ec7b434d90674b3396eccf88eb `
+  --local-dir models/grounding_dino/models--IDEA-Research--grounding-dino-base/snapshots/12bdfa3120f3e7ec7b434d90674b3396eccf88eb `
   --include "*.safetensors" "*.json" "*.txt"
 ```
 
@@ -138,7 +139,17 @@ The following weight files are excluded from Git due to size or separate licensi
 
 > GroundingDINO loads strictly offline (`TRANSFORMERS_OFFLINE=1`) against the pinned snapshot hash above.
 >
-> If you need the model weight files, please [contact the author](#acknowledgements--community) (follow the WeChat public account **Jade的工坊** and reply **VF**).
+> **Optional fast mirror for users in Mainland China**: Follow the WeChat public account **Jade的工坊** and reply **VF** ([QR code](#acknowledgements--community)).
+
+### SAM3 (`sam3.pt`) — Official Hugging Face Download (Primary)
+
+1. Visit [`facebook/sam3`](https://huggingface.co/facebook/sam3) and agree to the **Meta SAM License** to request access (official repository: [`facebookresearch/sam3`](https://github.com/facebookresearch/sam3)).
+2. Authenticate and download `sam3.pt`:
+
+```powershell
+hf auth login
+hf download facebook/sam3 sam3.pt --local-dir models/sam3/sam3
+```
 
 <details>
 <summary><strong>Advanced: Pre-label with a Custom YOLO Detection ONNX</strong></summary>
@@ -210,7 +221,7 @@ Built with inspiration and foundations from:
 [LabelMe](https://github.com/wkentaro/labelme) ·
 [X-AnyLabeling](https://github.com/CVHub520/X-AnyLabeling)
 
-Follow the WeChat public account **Jade的工坊** and reply **VF** for model weight files, tutorial links, and the community group:
+**Optional fast mirror for users in Mainland China** (国内用户可选网盘加速镜像): Follow the WeChat public account **Jade的工坊** and reply **VF** for optional mirror links, tutorial links, and the community group:
 
 <p align="center">
   <img src="./assets/公众号.png" alt="Jade的工坊 WeChat public account QR code" width="200">
