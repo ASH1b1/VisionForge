@@ -96,7 +96,8 @@ pip install -r requirements-gpu.txt
 ```powershell
 mkdir models\grounding_dino
 huggingface-cli download IDEA-Research/grounding-dino-base `
-  --local-dir models\grounding_dino\models--IDEA-Research--grounding-dino-base `
+  --revision 12bdfa3120f3e7ec7b434d90674b3396eccf88eb `
+  --local-dir models/grounding_dino/models--IDEA-Research--grounding-dino-base/snapshots/12bdfa3120f3e7ec7b434d90674b3396eccf88eb `
   --include "*.safetensors" "*.json" "*.txt"
 ```
 
@@ -138,7 +139,17 @@ conda run -n visionforge python src/main.py
 
 > GroundingDINO 强制离线加载（`TRANSFORMERS_OFFLINE=1`），快照哈希已锁定。
 >
-> 如需模型权重文件，请[联系博主](#致谢与社区)（关注公众号 **Jade的工坊**，回复关键词 **VF** 获取）。
+> **国内用户可选网盘加速镜像**：关注公众号 **Jade的工坊**，回复关键词 **VF** 获取（[二维码](#致谢与社区)）。
+
+### SAM3 (`sam3.pt`) — 官方 Hugging Face 下载（推荐主方式）
+
+1. 先前往 [`facebook/sam3`](https://huggingface.co/facebook/sam3) 同意 **Meta SAM License** 并申请访问权限（官方仓库：[`facebookresearch/sam3`](https://github.com/facebookresearch/sam3)）。
+2. 登录 Hugging Face 并下载 `sam3.pt`：
+
+```powershell
+hf auth login
+hf download facebook/sam3 sam3.pt --local-dir models/sam3/sam3
+```
 
 <details>
 <summary><strong>进阶：使用自定义 YOLO 检测 ONNX 进行封闭集预标</strong></summary>
@@ -210,7 +221,7 @@ conda run -n visionforge python -m pytest src/tests/ -v --tb=short
 [LabelMe](https://github.com/wkentaro/labelme) ·
 [X-AnyLabeling](https://github.com/CVHub520/X-AnyLabeling)
 
-关注公众号 **Jade的工坊**，回复关键词 **VF** 获取模型权重文件、教程索引与读者交流群：
+**国内用户可选网盘加速镜像**：关注公众号 **Jade的工坊**，回复关键词 **VF** 获取可选网盘加速镜像链接、教程索引与读者交流群：
 
 <p align="center">
   <img src="./assets/公众号.png" alt="Jade的工坊 微信公众号二维码" width="200">
