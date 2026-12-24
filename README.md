@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">简体中文</a> · <strong>English</strong>
+<a href="README_zh.md">简体中文</a> · <strong><a href="README.md">English</a></strong>  
   &nbsp;&nbsp;|&nbsp;&nbsp;
   <a href="#workflow--capabilities">Workflow</a> ·
   <a href="#supported-tasks--formats">Tasks &amp; Formats</a> ·
