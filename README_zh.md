@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <img src="./assets/visionforge-annotated.png" width="100%" alt="VisionForge 桌面工作台主界面：输入文本提示 person, car 生成带置信度的检测框、右侧归一化坐标标注目录与底部 Train/Val/Test 数据集划分面板">
+  <img src="./assets/readme/Code_Generated_Image.gif" width="100%" alt="VisionForge 桌面工作台主界面：输入文本提示 person, car 生成带置信度的检测框、右侧归一化坐标标注目录与底部 Train/Val/Test 数据集划分面板">
 </p>
 
 <p align="center">

@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <img src="./assets/visionforge-annotated.png" width="100%" alt="VisionForge desktop workbench showing text-prompt detection for person and car, normalized annotation index, and Train/Val/Test split controls">
+  <img src="./assets/readme/Code_Generated_Image.gif" width="100%" alt="VisionForge desktop workbench showing text-prompt detection for person and car, normalized annotation index, and Train/Val/Test split controls">
 </p>
 
 <p align="center">
