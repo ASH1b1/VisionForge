@@ -6,6 +6,7 @@ from typing import Callable, Optional
 from PySide6.QtCore import QObject, QThread, Signal
 from PySide6.QtWidgets import QMessageBox
 
+from ..i18n import tr
 from ..models.app_state import Tool
 from ..models.sam3_model import SAM3Model
 from ..utils.hit_testing import smallest_bbox_hit
@@ -14,20 +15,20 @@ from ..utils.polygon_edit import yolo_bbox_from_polygon
 from ..utils.segmentation_utils import polygon_to_mask
 
 MSG_LOAD_PROMPT = (
-    "点选需要 SAM3。现在加载可能占用较多显存、需要一些时间。是否加载？"
+    "Point-click segmentation requires SAM3. Loading may use significant VRAM and time. Load now?"
 )
-MSG_SAM_LOADING = "正在加载 SAM3…"
-MSG_SAM_NOT_LOADED = "请先加载 SAM3（菜单：模型 → 加载 SAM3）"
+MSG_SAM_LOADING = "Loading SAM3..."
+MSG_SAM_NOT_LOADED = "Please load SAM3 first (Menu: Model → Load SAM3)"
 MSG_NO_PREDICTOR = (
-    "当前 SAM3 权重不支持点选修正（缺少 interactive predictor）。"
-    "仍可用矩形/多边形手画。"
+    "Current SAM3 weights lack interactive predictor support. "
+    "You can still draw boxes/polygons manually."
 )
-MSG_NO_CLASS = "请先在左侧类别栏中添加类别"
-MSG_BLOCKED_KIND = "旋转框/关键点标注不能用点选修正"
-MSG_NO_IMAGE = "未加载图片"
-MSG_CLICK_MISS = "未点中物体，请点在目标上"
-MSG_HINT_ACTIVE = "左键点目标 · 右键排除 · Enter 或「确认分割」写入 · Esc 取消"
-MSG_HINT_COMMITTED = "已写入。可按 V 拖顶点微调，或继续点选下一个目标"
+MSG_NO_CLASS = "Please add a class in the left Classes panel first"
+MSG_BLOCKED_KIND = "OBB/pose annotations cannot be refined by point-clicking"
+MSG_NO_IMAGE = "No image loaded"
+MSG_CLICK_MISS = "No object hit. Please click directly on a target."
+MSG_HINT_ACTIVE = "Left-click: include · Right-click: exclude · Enter or Commit Mask · Esc: cancel"
+MSG_HINT_COMMITTED = "Committed. Press V to drag vertices or click another target."
 
 
 class _SamClickWorker(QThread):
@@ -151,14 +152,14 @@ class SamClickController(QObject):
         if not self._on_sam_tool:
             return
         if self._image_size() is None:
-            self._emit_status(MSG_NO_IMAGE)
+            self._emit_status(tr("sam_click.no_image"))
             return
         if not self._ensure_can_predict():
             return
         hit_id = smallest_bbox_hit(self._project.current_annotations, x_norm, y_norm)
         hit_ann = self._find_ann(hit_id) if hit_id is not None else None
         if hit_ann is not None and self._is_blocked(hit_ann):
-            self._emit_status(MSG_BLOCKED_KIND)
+            self._emit_status(tr("sam_click.blocked_kind"))
             return
         if self._bound_id is None:
             if hit_ann is not None:
@@ -208,7 +209,7 @@ class SamClickController(QObject):
         else:
             class_id = self._class_id()
             if class_id is None:
-                self._emit_status(MSG_NO_CLASS)
+                self._emit_status(tr("sam_click.no_class"))
                 return
             ann = self._ann_ctrl.add_annotation(int(class_id), bbox, polygon=polygon)
             ann_id = ann.id
@@ -223,7 +224,7 @@ class SamClickController(QObject):
         self._uncommitted = False
         self._predicting = False
         self._refresh_overlay()
-        self._emit_status(MSG_HINT_COMMITTED)
+        self._emit_status(tr("sam_click.hint_committed"))
 
     def apply_predict_result(self, result) -> None:
         if not result:
@@ -237,7 +238,7 @@ class SamClickController(QObject):
             self._logits = None
             self._uncommitted = False
             self._refresh_overlay()
-            self._emit_status(MSG_CLICK_MISS)
+            self._emit_status(tr("sam_click.click_miss"))
             return
         poly = result.get("polygon") or []
         if len(poly) >= 3:
@@ -246,7 +247,7 @@ class SamClickController(QObject):
         self._logits = result.get("low_res_logits")
         self._refresh_overlay()
         if self._uncommitted:
-            self._emit_status(MSG_HINT_ACTIVE)
+            self._emit_status(tr("sam_click.hint_active"))
 
     def _enter_tool(self) -> None:
         self.discard_session()
@@ -259,7 +260,7 @@ class SamClickController(QObject):
         if ann is None:
             return
         if self._is_blocked(ann):
-            self._emit_status(MSG_BLOCKED_KIND)
+            self._emit_status(tr("sam_click.blocked_kind"))
             return
         self._bind_refine(ann)
 
@@ -283,7 +284,7 @@ class SamClickController(QObject):
 
     def _start_create(self, x_norm: float, y_norm: float, label: int) -> None:
         if self._class_id() is None:
-            self._emit_status(MSG_NO_CLASS)
+            self._emit_status(tr("sam_click.no_class"))
             return
         self._generation += 1
         self._bound_id = None
@@ -368,10 +369,10 @@ class SamClickController(QObject):
     def _model_predict(self, **kwargs):
         sam = self._sam()
         if sam is None:
-            raise RuntimeError("SAM3 未加载")
+            raise RuntimeError(tr("dialog.refine.sam_not_loaded"))
         image = kwargs.get("image")
         if image is None:
-            raise RuntimeError(MSG_NO_IMAGE)
+            raise RuntimeError(tr("sam_click.no_image"))
         return sam.predict_interactive(
             image,
             box_xyxy=kwargs.get("box_xyxy"),
@@ -387,7 +388,7 @@ class SamClickController(QObject):
         if generation != self._generation:
             return
         self._predicting = False
-        self._emit_status(message or MSG_NO_PREDICTOR)
+        self._emit_status(message or tr("sam_click.no_predictor"))
         self._refresh_overlay()
 
     def _mask_from_polygon(self, polygon):
@@ -414,7 +415,7 @@ class SamClickController(QObject):
         if self._model_ctrl is None or self._model_ctrl.is_sam3_loaded():
             return
         if getattr(self._model_ctrl, "_sam_loading", False):
-            self._emit_status(MSG_SAM_LOADING)
+            self._emit_status(tr("sam_click.loading"))
             return
         if self._load_declined:
             return
@@ -423,8 +424,8 @@ class SamClickController(QObject):
         else:
             reply = QMessageBox.question(
                 self._parent_widget,
-                "加载 SAM3",
-                MSG_LOAD_PROMPT,
+                tr("sam_click.load_title"),
+                tr("sam_click.load_prompt"),
                 QMessageBox.Yes | QMessageBox.No,
             )
             ok = reply == QMessageBox.Yes
@@ -433,7 +434,7 @@ class SamClickController(QObject):
             return
         started = self._model_ctrl.load_sam3(self._parent_widget)
         if started:
-            self._emit_status(MSG_SAM_LOADING)
+            self._emit_status(tr("sam_click.loading"))
             sam = self._sam()
             if sam is not None:
                 try:
@@ -450,20 +451,20 @@ class SamClickController(QObject):
         err = ""
         if self._model_ctrl is not None:
             err = self._model_ctrl.get_last_sam_error() or ""
-        self._emit_status(err or MSG_SAM_NOT_LOADED)
+        self._emit_status(err or tr("sam_click.not_loaded"))
 
     def _ensure_can_predict(self) -> bool:
         if self._model_ctrl is None:
             return self._predict_fn is not None
         if getattr(self._model_ctrl, "_sam_loading", False):
-            self._emit_status(MSG_SAM_LOADING)
+            self._emit_status(tr("sam_click.loading"))
             return False
         if not self._model_ctrl.is_sam3_loaded():
-            self._emit_status(MSG_SAM_NOT_LOADED)
+            self._emit_status(tr("sam_click.not_loaded"))
             return False
         sam = self._sam()
         if sam is None or not sam.has_interactive_predictor():
-            self._emit_status(MSG_NO_PREDICTOR)
+            self._emit_status(tr("sam_click.no_predictor"))
             return False
         return True
 
@@ -496,7 +497,7 @@ class SamClickController(QObject):
         name = ""
         if ann is not None:
             name = self._project.class_names.get(ann.class_id, str(keep))
-        self._emit_status(f"点选一次只能修一条，已选中 {name}/{keep}")
+        self._emit_status(tr("sam_click.single_select_notice", name=name, id=keep))
 
     def _class_id(self):
         if self._selected_class_provider is not None:

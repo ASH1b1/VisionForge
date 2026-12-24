@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import tr
 from ..styles.theme_tokens import FONT_MONO, INK_PRIMARY, INK_SECONDARY
 from .dialog_chrome import (
     apply_dialog_chrome,
@@ -94,7 +95,7 @@ class RefineSegmentationWorker(QThread):
     def run(self) -> None:
         ctrl = self._model_ctrl
         if ctrl is None:
-            self.error.emit("缺少 ModelController，无法持有推理租约")
+            self.error.emit(tr("dialog.auto.missing_ctrl"))
             return
         ctrl.acquire_inference_lease()
         try:
@@ -104,10 +105,10 @@ class RefineSegmentationWorker(QThread):
                 self.finished.emit([])
                 return
             if self._sam_model is None or not self._sam_model.is_loaded():
-                self.error.emit("SAM3 未加载")
+                self.error.emit(tr("dialog.refine.sam_not_loaded"))
                 return
 
-            self.progress.emit(f"正在补分割 ({len(self._pairs)} 个框)...")
+            self.progress.emit(tr("dialog.refine.worker_single_start", count=len(self._pairs)))
             ann_ids = [p[0] for p in self._pairs]
             bboxes = [p[1] for p in self._pairs]
             polygons = self._sam_model.align_detections(
@@ -122,7 +123,9 @@ class RefineSegmentationWorker(QThread):
             for ann_id, poly in zip(ann_ids, polygons):
                 results.append((ann_id, poly))
             matched = sum(1 for _, p in results if p)
-            self.progress.emit(f"完成: {matched}/{len(results)} 个多边形")
+            self.progress.emit(
+                tr("dialog.refine.worker_single_done", matched=matched, total=len(results))
+            )
             self.finished.emit(results)
         except Exception as exc:
             import traceback
@@ -163,7 +166,7 @@ class BatchRefineSegmentationWorker(QThread):
     def run(self) -> None:
         ctrl = self._model_ctrl
         if ctrl is None:
-            self.error.emit("缺少 ModelController，无法持有推理租约")
+            self.error.emit(tr("dialog.auto.missing_ctrl"))
             return
         ctrl.acquire_inference_lease()
         try:
@@ -180,19 +183,21 @@ class BatchRefineSegmentationWorker(QThread):
                 image = job.get("pil_image")
                 if image is None:
                     path = job.get("image_path")
-                    self.progress.emit(f"读取图像 [{frame_idx}]...")
+                    self.progress.emit(tr("dialog.refine.worker_read", idx=frame_idx))
                     image = _load_pil_image(Path(path)) if path else None
                 if image is None:
-                    self.progress.emit(f"跳过帧 {frame_idx}: 无法读图")
+                    self.progress.emit(tr("dialog.refine.worker_skip", idx=frame_idx))
                     continue
                 if not pairs:
                     continue
                 if self._sam_model is None or not self._sam_model.is_loaded():
-                    self.error.emit("SAM3 未加载")
+                    self.error.emit(tr("dialog.refine.sam_not_loaded"))
                     self.batch_finished.emit(frames_done, polys_updated)
                     return
 
-                self.progress.emit(f"补分割帧 {frame_idx + 1}/{total} ({len(pairs)} 框)...")
+                self.progress.emit(
+                    tr("dialog.refine.worker_frame", idx=frame_idx + 1, total=total, count=len(pairs))
+                )
                 ann_ids = [p[0] for p in pairs]
                 bboxes = [p[1] for p in pairs]
                 polygons = self._sam_model.align_detections(
@@ -234,7 +239,7 @@ class RefineSegmentationDialog(QDialog):
         self._worker: Optional[BatchRefineSegmentationWorker] = None
         self._close_when_worker_done = False
         self._results: Dict[int, List[Tuple[int, list]]] = {}
-        self.setWindowTitle("批量补分割")
+        self.setWindowTitle(tr("dialog.refine.title"))
         apply_dialog_chrome(self, min_width=500)
         self._setup_ui()
 
@@ -248,8 +253,8 @@ class RefineSegmentationDialog(QDialog):
 
         layout.addWidget(
             make_dialog_header(
-                "批量补分割",
-                "使用 SAM3 为已有检测框批量生成精细多边形分割轮廓",
+                tr("dialog.refine.title"),
+                tr("dialog.refine.subtitle"),
                 self,
             )
         )
@@ -259,30 +264,31 @@ class RefineSegmentationDialog(QDialog):
         s_layout.setContentsMargins(14, 12, 14, 12)
         s_layout.setSpacing(4)
         self._info = QLabel(
-            f"待处理范围：{n_frames} 张影像 · {n_boxes} 个检测框",
+            tr("dialog.refine.scope", frames=n_frames, boxes=n_boxes),
             summary_card,
         )
         self._info.setStyleSheet(
             f"color: {INK_PRIMARY}; font-size: 13px; font-weight: 600; background: transparent;"
         )
-        sub_note = QLabel("SAM3 将按需加载并在当前会话内常驻，避免重复读盘。", summary_card)
+        sub_note = QLabel(tr("dialog.refine.note"), summary_card)
         sub_note.setStyleSheet(f"color: {INK_SECONDARY}; font-size: 11.5px; background: transparent;")
         s_layout.addWidget(self._info)
         s_layout.addWidget(sub_note)
         layout.addWidget(summary_card)
 
-        self._progress_label = QLabel("就绪", self)
+        self._progress_label = QLabel(tr("common.ready"), self)
         self._progress_label.setStyleSheet(
             f"color: {INK_SECONDARY}; font-size: 12px; background: transparent;"
         )
         layout.addWidget(self._progress_label)
 
         self._progress_bar = QProgressBar(self)
+        self._progress_bar.setTextVisible(False)
         self._progress_bar.setFixedHeight(8)
         self._progress_bar.hide()
         layout.addWidget(self._progress_bar)
 
-        layout.addWidget(make_section_label("执行日志", self))
+        layout.addWidget(make_section_label(tr("dialog.refine.log_section"), self))
         self._log = QTextEdit(self)
         self._log.setReadOnly(True)
         self._log.setMaximumHeight(160)
@@ -291,7 +297,7 @@ class RefineSegmentationDialog(QDialog):
 
         btn_row = QHBoxLayout()
         btn_row.setSpacing(8)
-        self._run_btn = QPushButton("开始补分割", self)
+        self._run_btn = QPushButton(tr("dialog.refine.start_btn"), self)
         set_button_role(self._run_btn, "primary")
         self._run_btn.clicked.connect(self._on_run)
         btn_row.addWidget(self._run_btn)
@@ -300,8 +306,8 @@ class RefineSegmentationDialog(QDialog):
         self._buttons = QDialogButtonBox(QDialogButtonBox.Cancel | QDialogButtonBox.Ok, self)
         ok_btn = self._buttons.button(QDialogButtonBox.Ok)
         cancel_btn = self._buttons.button(QDialogButtonBox.Cancel)
-        ok_btn.setText("应用结果")
-        cancel_btn.setText("取消")
+        ok_btn.setText(tr("dialog.refine.apply_btn"))
+        cancel_btn.setText(tr("common.cancel"))
         set_button_role(ok_btn, "accent-jade")
         set_button_role(cancel_btn, "secondary")
         ok_btn.setEnabled(False)
@@ -315,13 +321,15 @@ class RefineSegmentationDialog(QDialog):
 
     def _on_run(self) -> None:
         if not self._jobs:
-            QMessageBox.information(self, "提示", "没有可补分割的帧（需已有检测框）。")
+            QMessageBox.information(self, tr("common.tip"), tr("dialog.refine.no_jobs"))
             return
         if self._model_ctrl is None:
-            QMessageBox.warning(self, "警告", "缺少 ModelController")
+            QMessageBox.warning(self, tr("common.warning"), tr("model.missing_controller"))
             return
         if not self._model_ctrl.ensure_sam3_loaded(self):
-            QMessageBox.warning(self, "已中止", "SAM3 未加载，无法补分割。")
+            QMessageBox.warning(
+                self, tr("dialog.refine.aborted_title"), tr("dialog.refine.sam_not_loaded")
+            )
             return
 
         sam = self._model_ctrl.get_sam_model()
@@ -355,7 +363,9 @@ class RefineSegmentationDialog(QDialog):
             return
         self._run_btn.setEnabled(True)
         self._progress_bar.hide()
-        self._progress_label.setText(f"完成: {frames_done} 帧, {polys} 个多边形")
+        self._progress_label.setText(
+            tr("dialog.refine.done_label", frames=frames_done, polys=polys)
+        )
         self._buttons.button(QDialogButtonBox.Ok).setEnabled(True)
 
     def _on_error(self, err: str) -> None:
@@ -367,15 +377,15 @@ class RefineSegmentationDialog(QDialog):
         # Allow accepting partial results if any frames succeeded
         if self._results:
             self._buttons.button(QDialogButtonBox.Ok).setEnabled(True)
-            self._progress_label.setText("部分完成（出错后可应用已完成帧）")
+            self._progress_label.setText(tr("dialog.refine.partial_label"))
         else:
-            self._progress_label.setText("失败")
-        QMessageBox.critical(self, "补分割失败", err)
+            self._progress_label.setText(tr("common.failed"))
+        QMessageBox.critical(self, tr("dialog.refine.failed_title"), err)
 
     def _on_cancel(self) -> None:
         if self._worker and self._worker.isRunning():
             self._worker.cancel()
-            self._progress_label.setText("正在停止…")
+            self._progress_label.setText(tr("common.stopping"))
             self._run_btn.setEnabled(False)
             self._buttons.button(QDialogButtonBox.Cancel).setEnabled(False)
             self._close_when_worker_done = True
@@ -393,7 +403,7 @@ class RefineSegmentationDialog(QDialog):
         """Ignore close while worker runs; reject after QThread.finished."""
         if self._worker and self._worker.isRunning():
             self._worker.cancel()
-            self._progress_label.setText("正在停止…")
+            self._progress_label.setText(tr("common.stopping"))
             self._run_btn.setEnabled(False)
             self._buttons.button(QDialogButtonBox.Cancel).setEnabled(False)
             self._close_when_worker_done = True

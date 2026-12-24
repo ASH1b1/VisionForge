@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import tr
 from ..styles.theme_tokens import (
     ACCENT_CINNABAR,
     ACCENT_JADE,
@@ -113,10 +114,13 @@ class _AnnotationIndexRow(QWidget):
     def _sync_eye_icon(self) -> None:
         if self._visible:
             self.eye_btn.setIcon(make_icon("eye_open", INK_SECONDARY, 14))
-            self.eye_btn.setToolTip("隐藏该标注")
+            self.eye_btn.setToolTip(tr("inspector.hide_ann_tip"))
         else:
             self.eye_btn.setIcon(make_icon("eye_off", INK_MUTED, 14))
-            self.eye_btn.setToolTip("显示该标注")
+            self.eye_btn.setToolTip(tr("inspector.show_ann_tip"))
+
+    def retranslate_ui(self) -> None:
+        self._sync_eye_icon()
 
     def _on_eye_clicked(self) -> None:
         self._visible = not self._visible
@@ -143,12 +147,12 @@ class InspectorPanel(QWidget):
     sam_commit_requested = Signal()
 
     TOOL_SPECS = (
-        ("select", "选择", "tool_select", "选择工具 (V)"),
-        ("rectangle", "矩形", "tool_rect", "矩形标注 (R)"),
-        ("polygon", "多边形", "tool_polygon", "多边形标注 (P)"),
-        ("sam_click", "SAM3", "tool_sam3", "SAM3 交互式点选 (A)"),
-        ("obb", "OBB", "tool_obb", "旋转目标框 (支持 YOLO-OBB 导入/导出与渲染)"),
-        ("pose", "Pose", "tool_pose", "姿态关键点 (支持 YOLO-Pose / COCO Keypoints 导入/导出与渲染)"),
+        ("select", "tool.select", "tool_select", "tool.select_tip"),
+        ("rectangle", "tool.rectangle", "tool_rect", "tool.rectangle_tip"),
+        ("polygon", "tool.polygon", "tool_polygon", "tool.polygon_tip"),
+        ("sam_click", "tool.sam_click", "tool_sam3", "tool.sam_click_tip"),
+        ("obb", "tool.obb", "tool_obb", "tool.obb_tip"),
+        ("pose", "tool.pose", "tool_pose", "tool.pose_tip"),
     )
 
     def __init__(self, parent=None):
@@ -233,28 +237,28 @@ class InspectorPanel(QWidget):
         brand_title.setObjectName("brandTitle")
         root.addWidget(brand_title)
 
-        brand_sub = QLabel("视觉工坊 · AI 辅助标注工作台", self)
-        brand_sub.setObjectName("brandSub")
-        root.addWidget(brand_sub)
+        self._brand_sub = QLabel(tr("inspector.brand_sub"), self)
+        self._brand_sub.setObjectName("brandSub")
+        root.addWidget(self._brand_sub)
         root.addWidget(self._make_hairline())
 
         # ==================== 2. TOOLS ====================
-        tools_header = QLabel("工具 / TOOLS", self)
-        tools_header.setObjectName("inspectorSection")
-        root.addWidget(tools_header)
+        self._tools_header = QLabel(tr("inspector.tools_header"), self)
+        self._tools_header.setObjectName("inspectorSection")
+        root.addWidget(self._tools_header)
 
         tools_row = QHBoxLayout()
         tools_row.setContentsMargins(0, 0, 0, 0)
         tools_row.setSpacing(2)
-        for key, label, icon_name, tip in self.TOOL_SPECS:
+        for key, label_key, icon_name, tip_key in self.TOOL_SPECS:
             btn = QToolButton(self)
             btn.setObjectName("inspectorToolBtn")
-            btn.setText(label)
+            btn.setText(tr(label_key))
             btn.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
             btn.setIconSize(QSize(18, 18))
             btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             btn.setFixedHeight(48)
-            btn.setToolTip(tip)
+            btn.setToolTip(tr(tip_key))
             btn.setCursor(Qt.PointingHandCursor)
             btn.setProperty("iconName", icon_name)
             btn.clicked.connect(lambda _c=False, k=key: self._on_tool_btn_clicked(k))
@@ -270,10 +274,10 @@ class InspectorPanel(QWidget):
         sam_layout = QHBoxLayout(self._sam_bar)
         sam_layout.setContentsMargins(8, 5, 8, 5)
         sam_layout.setSpacing(6)
-        sam_hint = QLabel("SAM3 预览就绪 (Enter)", self._sam_bar)
-        sam_hint.setStyleSheet(f"border: none; color: {ACCENT_JADE}; font-size: 11px; font-weight: 600;")
-        sam_layout.addWidget(sam_hint, stretch=1)
-        self._sam_commit_btn = QPushButton("确认分割", self._sam_bar)
+        self._sam_hint = QLabel(tr("inspector.sam_preview_ready"), self._sam_bar)
+        self._sam_hint.setStyleSheet(f"border: none; color: {ACCENT_JADE}; font-size: 11px; font-weight: 600;")
+        sam_layout.addWidget(self._sam_hint, stretch=1)
+        self._sam_commit_btn = QPushButton(tr("action.sam_commit"), self._sam_bar)
         self._sam_commit_btn.setProperty("role", "accent-jade")
         self._sam_commit_btn.setFixedHeight(24)
         self._sam_commit_btn.setCursor(Qt.PointingHandCursor)
@@ -282,7 +286,9 @@ class InspectorPanel(QWidget):
         self._sam_bar.setVisible(False)
         root.addWidget(self._sam_bar)
 
-        self.meta_label = QLabel("尺寸 — · 标注数 0", self)
+        self.meta_label = QLabel(
+            tr("inspector.meta_line", size=self._image_size_str, count=self._ann_count), self
+        )
         self.meta_label.setObjectName("metaLine")
         root.addWidget(self.meta_label)
         root.addWidget(self._make_hairline())
@@ -308,18 +314,18 @@ class InspectorPanel(QWidget):
             hidden_w.setVisible(False)
 
         # ==================== 3. ANNOTATION INDEX ====================
-        index_header = QLabel("标注目录 / ANNOTATION INDEX", self)
-        index_header.setObjectName("inspectorSection")
-        root.addWidget(index_header)
+        self._index_header = QLabel(tr("inspector.index_header"), self)
+        self._index_header.setObjectName("inspectorSection")
+        root.addWidget(self._index_header)
 
         self._ann_stack = QStackedWidget(self)
 
         ann_empty = QWidget(self._ann_stack)
         ae_layout = QVBoxLayout(ann_empty)
         ae_layout.setAlignment(Qt.AlignCenter)
-        ae_lbl = QLabel("暂无标注对象", ann_empty)
-        ae_lbl.setStyleSheet(f"color: {INK_MUTED}; font-size: 12px; background: transparent;")
-        ae_layout.addWidget(ae_lbl)
+        self._ann_empty_label = QLabel(tr("inspector.empty_annotations"), ann_empty)
+        self._ann_empty_label.setStyleSheet(f"color: {INK_MUTED}; font-size: 12px; background: transparent;")
+        ae_layout.addWidget(self._ann_empty_label)
         self._ann_stack.addWidget(ann_empty)
 
         self.annotation_list = QListWidget(self._ann_stack)
@@ -346,9 +352,9 @@ class InspectorPanel(QWidget):
         root.addWidget(self._make_hairline())
 
         # ==================== 4. DATASET SPLIT & BATCH ====================
-        split_header = QLabel("数据集划分 / DATASET SPLIT", self)
-        split_header.setObjectName("inspectorSection")
-        root.addWidget(split_header)
+        self._split_header = QLabel(tr("inspector.split_header"), self)
+        self._split_header.setObjectName("inspectorSection")
+        root.addWidget(self._split_header)
 
         pills_row = QHBoxLayout()
         pills_row.setSpacing(6)
@@ -362,13 +368,14 @@ class InspectorPanel(QWidget):
 
         action_row = QHBoxLayout()
         action_row.setSpacing(6)
-        self.select_all_btn = QPushButton("全选", self)
-        self.invert_btn = QPushButton("反选", self)
-        self.delete_btn = QPushButton("删除", self)
+        self.select_all_btn = QPushButton(tr("inspector.select_all"), self)
+        self.invert_btn = QPushButton(tr("inspector.invert"), self)
+        self.delete_btn = QPushButton(tr("inspector.delete"), self)
         self.delete_btn.setProperty("role", "secondary")
         for btn in (self.select_all_btn, self.invert_btn, self.delete_btn):
             btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             btn.setFixedHeight(30)
+            btn.setStyleSheet("padding: 4px 6px;")
             btn.setCursor(Qt.PointingHandCursor)
             action_row.addWidget(btn)
 
@@ -460,7 +467,33 @@ class InspectorPanel(QWidget):
         self._ann_count = int(file_info.get("count", 0))
         self.size_label.setText(raw_size)
         self.count_label.setText(str(self._ann_count))
-        self.meta_label.setText(f"尺寸 {self._image_size_str} · 标注数 {self._ann_count}")
+        self.meta_label.setText(
+            tr("inspector.meta_line", size=self._image_size_str, count=self._ann_count)
+        )
+
+    def retranslate_ui(self) -> None:
+        self._brand_sub.setText(tr("inspector.brand_sub"))
+        self._tools_header.setText(tr("inspector.tools_header"))
+        for key, label_key, _icon_name, tip_key in self.TOOL_SPECS:
+            btn = self._tool_buttons.get(key)
+            if btn is not None:
+                btn.setText(tr(label_key))
+                btn.setToolTip(tr(tip_key))
+        self._sam_hint.setText(tr("inspector.sam_preview_ready"))
+        self._sam_commit_btn.setText(tr("action.sam_commit"))
+        self.meta_label.setText(
+            tr("inspector.meta_line", size=self._image_size_str, count=self._ann_count)
+        )
+        self._index_header.setText(tr("inspector.index_header"))
+        self._ann_empty_label.setText(tr("inspector.empty_annotations"))
+        self._split_header.setText(tr("inspector.split_header"))
+        self.select_all_btn.setText(tr("inspector.select_all"))
+        self.invert_btn.setText(tr("inspector.invert"))
+        self.delete_btn.setText(tr("inspector.delete"))
+        for i in range(self.annotation_list.count()):
+            w = self.annotation_list.itemWidget(self.annotation_list.item(i))
+            if hasattr(w, "retranslate_ui"):
+                w.retranslate_ui()
 
     def update_annotation_list(self, annotations: list, class_names: dict = None) -> None:
         if class_names is not None:
@@ -573,7 +606,9 @@ class InspectorPanel(QWidget):
         self.count_label.setText("0")
         self._image_size_str = "—"
         self._ann_count = 0
-        self.meta_label.setText("尺寸 — · 标注数 0")
+        self.meta_label.setText(
+            tr("inspector.meta_line", size=self._image_size_str, count=self._ann_count)
+        )
         self.annotation_list.clear()
         self._ann_stack.setCurrentIndex(0)
         self.set_selected_annotation(None)
@@ -613,7 +648,7 @@ class InspectorPanel(QWidget):
 
         menu = QMenu(self)
         if self._class_names:
-            cls_menu = menu.addMenu("修改类别")
+            cls_menu = menu.addMenu(tr("inspector.menu_change_class"))
             for cid, cname in sorted(self._class_names.items()):
                 act = cls_menu.addAction(make_color_dot_icon(class_color_rgb(cid), 8), cname)
                 act.setCheckable(True)
@@ -621,13 +656,17 @@ class InspectorPanel(QWidget):
                 act.triggered.connect(
                     lambda _c=False, aid=ann.id, target_cid=cid: self.class_changed.emit(aid, target_cid)
                 )
-        vis_label = "隐藏标注" if getattr(ann, "visible", True) else "显示标注"
+        vis_label = (
+            tr("inspector.menu_hide_ann")
+            if getattr(ann, "visible", True)
+            else tr("inspector.menu_show_ann")
+        )
         menu.addAction(
             vis_label,
             lambda: self.visibility_toggled.emit(ann.id, not getattr(ann, "visible", True)),
         )
         menu.addSeparator()
-        menu.addAction("删除标注", self._on_delete_clicked)
+        menu.addAction(tr("inspector.menu_delete_ann"), self._on_delete_clicked)
         menu.exec(self.annotation_list.mapToGlobal(pos))
 
     def _on_class_changed(self, index: int) -> None:

@@ -7,6 +7,7 @@ from typing import Dict, Optional
 import yaml
 from PySide6.QtCore import QObject
 from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox
+from ..i18n import get_language, tr
 from ..models.project_document import ProjectDocument
 from src.gui.utils.yolo_label_format import format_export_skip_message
 
@@ -17,11 +18,11 @@ _YOLO_BATCH_TASKS = {
     "yolo_pose": "pose",
     "yolo_obb": "obb",
 }
-_YOLO_TASK_LABELS = {
-    "detect": "检测框",
-    "segment": "多边形",
-    "pose": "姿态",
-    "obb": "旋转框",
+_YOLO_TASK_KEYS = {
+    "detect": "export.task_label_detect",
+    "segment": "export.task_label_segment",
+    "pose": "export.task_label_pose",
+    "obb": "export.task_label_obb",
 }
 
 
@@ -45,7 +46,7 @@ class ExportController(QObject):
 
     def export_current_frame(self, format_type: str, image_path: Path,
                              parent_widget=None) -> Optional[Path]:
-        output_dir = QFileDialog.getExistingDirectory(parent_widget, "选择导出目录", "")
+        output_dir = QFileDialog.getExistingDirectory(parent_widget, tr("common.select_output_dir"), "")
         if not output_dir:
             return None
         output_path = Path(output_dir)
@@ -61,11 +62,11 @@ class ExportController(QObject):
                 exporter.kpt_names = self._project.kpt_names
             return exporter.export_current_frame(annotations, image_path, output_path)
         except Exception as e:
-            QMessageBox.critical(parent_widget, "导出失败", str(e))
+            QMessageBox.critical(parent_widget, tr("msg.export_failed_title"), str(e))
             return None
 
     def export_batch(self, format_type: str, parent_widget=None) -> Optional[Dict[str, int]]:
-        output_dir = QFileDialog.getExistingDirectory(parent_widget, "选择导出目录", "")
+        output_dir = QFileDialog.getExistingDirectory(parent_widget, tr("common.select_output_dir"), "")
         if not output_dir:
             return None
         output_path = Path(output_dir)
@@ -79,10 +80,14 @@ class ExportController(QObject):
                     format_type, output_path, parent_widget
                 )
             else:
-                QMessageBox.critical(parent_widget, "错误", f"不支持的导出格式: {format_type}")
+                QMessageBox.critical(
+                    parent_widget,
+                    tr("common.error"),
+                    tr("export.unsupported_format", fmt=format_type),
+                )
                 return None
         except Exception as e:
-            QMessageBox.critical(parent_widget, "导出失败", str(e))
+            QMessageBox.critical(parent_widget, tr("msg.export_failed_title"), str(e))
             return None
 
     def _export_standard_batch(
@@ -92,8 +97,8 @@ class ExportController(QObject):
         if not self._project.image_files:
             QMessageBox.warning(
                 parent_widget,
-                "无法导出",
-                "没有可导出的图片文件。视频项目请先提取帧或打开图片目录后再导出。",
+                tr("export.cannot_export_title"),
+                tr("export.no_images_video_hint"),
             )
             return {}
         data = []
@@ -127,8 +132,8 @@ class ExportController(QObject):
         if existing:
             reply = QMessageBox.question(
                 parent_widget,
-                "确认覆盖",
-                f"导出目录已存在 {', '.join(existing)}，继续将删除其中内容。是否继续？",
+                tr("common.confirm_overwrite"),
+                tr("export.overwrite_dirs", items=", ".join(existing)),
                 QMessageBox.Yes | QMessageBox.No,
                 QMessageBox.No,
             )
@@ -155,9 +160,8 @@ class ExportController(QObject):
         if success == 0:
             QMessageBox.critical(
                 parent_widget,
-                "导出失败",
-                f"没有成功导出任何图片（0/{total}）。"
-                "请检查图片是否可读、输出目录是否可写。",
+                tr("msg.export_failed_title"),
+                tr("export.zero_images_exported", total=total),
             )
             return None
         return split_counts
@@ -179,8 +183,8 @@ class ExportController(QObject):
         if not files:
             QMessageBox.warning(
                 parent_widget,
-                "无法导出",
-                "没有可导出的图片文件。视频项目请先提取帧或打开图片目录后再导出。",
+                tr("export.cannot_export_title"),
+                tr("export.no_images_video_hint"),
             )
             return {}
         splits = self._get_or_configure_split(len(files), parent_widget)
@@ -194,8 +198,8 @@ class ExportController(QObject):
         if existing:
             reply = QMessageBox.question(
                 parent_widget,
-                "确认覆盖",
-                f"导出目录已存在 {', '.join(existing)} 文件夹，继续将删除其中内容。是否继续？",
+                tr("common.confirm_overwrite"),
+                tr("export.overwrite_dirs", items=", ".join(existing)),
                 QMessageBox.Yes | QMessageBox.No,
                 QMessageBox.No,
             )
@@ -242,7 +246,7 @@ class ExportController(QObject):
             try:
                 shutil.copy2(img_path, dest_img)
             except OSError as e:
-                raise OSError(f"无法复制图片: {img_path}") from e
+                raise OSError(tr("export.cannot_copy_img", path=img_path)) from e
             frame_data = self._project.frame_annotations.get(idx, [])
             ann_dicts = []
             for raw_ann in frame_data:
@@ -260,7 +264,7 @@ class ExportController(QObject):
                 ann_dicts, label_path, task, kpt_shape=kpt_shape
             )
             if not dest_img.is_file() or not label_path.is_file():
-                raise OSError(f"无法写入 YOLO 导出: {export_name}")
+                raise OSError(tr("export.cannot_write_yolo", name=export_name))
             written += int(report.get("written", 0))
             skip_total.update(report.get("skipped") or {})
             count[split] = count.get(split, 0) + 1
@@ -289,14 +293,16 @@ class ExportController(QObject):
         if sum(v for k, v in count.items() if k in ("train", "val", "test")) == 0:
             QMessageBox.critical(
                 parent_widget,
-                "导出失败",
-                "没有成功导出任何图片。请检查图片文件是否有效。",
+                tr("msg.export_failed_title"),
+                tr("export.zero_yolo_exported"),
             )
             return None
         count["written"] = written
         count["skipped"] = dict(skip_total)
+        task_label_key = _YOLO_TASK_KEYS.get(task)
+        task_label = tr(task_label_key) if task_label_key else task
         count["skip_message"] = format_export_skip_message(
-            written, skip_total, _YOLO_TASK_LABELS.get(task, task)
+            written, skip_total, task_label, lang=get_language()
         )
         return count
 
@@ -344,5 +350,5 @@ class ExportController(QObject):
         from ..utils.exporters import YOLOExporter, VOCExporter, COCOExporter, MaskExporter
         exporters = {"yolo": YOLOExporter, "voc": VOCExporter, "coco": COCOExporter, "mask": MaskExporter}
         if format_type not in exporters:
-            raise ValueError(f"不支持的导出格式: {format_type}")
+            raise ValueError(tr("export.unsupported_format", fmt=format_type))
         return exporters[format_type]("")

@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 )
 from PIL import Image, ImageOps
 
+from ..i18n import tr
 from ..styles.theme_tokens import FONT_MONO, INK_SECONDARY
 from ..utils.image_preprocess_common import collect_images, existing_targets
 from ..utils.image_split import (
@@ -89,7 +90,14 @@ class SplitWorker(QThread):
                     pct = min(99, pct)
                     self.progress.emit(
                         pct,
-                        f"图 {i + 1}/{n_img} · {src.name} · 瓦片 {done_here}/{total_here}",
+                        tr(
+                            "dialog.tile_split.worker_tile",
+                            idx=i + 1,
+                            total=n_img,
+                            name=src.name,
+                            done=done_here,
+                            tile_total=total_here,
+                        ),
                     )
 
                 written, cancelled = split_one(
@@ -110,7 +118,13 @@ class SplitWorker(QThread):
                 images_ok += 1
                 self.progress.emit(
                     int(self._tiles_done / self._total_tiles * 100),
-                    f"✓ {src.name}: {written} 瓦片 ({i + 1}/{n_img})",
+                    tr(
+                        "dialog.tile_split.worker_img_ok",
+                        name=src.name,
+                        written=written,
+                        idx=i + 1,
+                        total=n_img,
+                    ),
                 )
             except Exception as e:
                 self.progress.emit(
@@ -118,7 +132,15 @@ class SplitWorker(QThread):
                     f"✗ {src.name}: {e}",
                 )
 
-        self.progress.emit(100, f"完成 {images_ok}/{n_img} 张图，共 {self._tiles_done} 瓦片")
+        self.progress.emit(
+            100,
+            tr(
+                "dialog.tile_split.worker_all_done",
+                ok=images_ok,
+                total=n_img,
+                tiles=self._tiles_done,
+            ),
+        )
         self.finished_ok.emit(images_ok, self._tiles_done, False)
 
 
@@ -127,7 +149,7 @@ class ImageSplitDialog(QDialog):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("图片切分")
+        self.setWindowTitle(tr("dialog.tile_split.title"))
         apply_dialog_chrome(self, min_width=540)
         self.resize(580, 620)
         self._worker: SplitWorker | None = None
@@ -140,7 +162,11 @@ class ImageSplitDialog(QDialog):
         layout.setSpacing(10)
 
         layout.addWidget(
-            make_dialog_header("大图滑动切分", "将高分辨率影像按固定瓦片尺寸与重叠率切分为训练切片", self)
+            make_dialog_header(
+                tr("dialog.tile_split.header"),
+                tr("dialog.tile_split.subtitle"),
+                self,
+            )
         )
 
         # Source Card
@@ -148,23 +174,23 @@ class ImageSplitDialog(QDialog):
         src_col = QVBoxLayout(src_card)
         src_col.setContentsMargins(12, 10, 12, 10)
         src_col.setSpacing(8)
-        src_col.addWidget(make_section_label("输入影像 / 文件夹", src_card))
+        src_col.addWidget(make_section_label(tr("dialog.tile_split.src_section"), src_card))
 
         src_row = QHBoxLayout()
         self._src_edit = QLineEdit(src_card)
-        self._src_edit.setPlaceholderText("选择影像或文件夹...")
-        btn_file = QPushButton("选择影像", src_card)
-        btn_file.setFixedWidth(88)
+        self._src_edit.setPlaceholderText(tr("dialog.tile_split.src_placeholder"))
+        btn_file = QPushButton(tr("dialog.tile_split.pick_file"), src_card)
+        btn_file.setMinimumWidth(88)
         btn_file.clicked.connect(self._browse_file)
-        btn_dir = QPushButton("选择文件夹", src_card)
-        btn_dir.setFixedWidth(96)
+        btn_dir = QPushButton(tr("dialog.tile_split.pick_dir"), src_card)
+        btn_dir.setMinimumWidth(96)
         btn_dir.clicked.connect(self._browse_dir)
         src_row.addWidget(self._src_edit, 1)
         src_row.addWidget(btn_file)
         src_row.addWidget(btn_dir)
         src_col.addLayout(src_row)
 
-        self._recursive_cb = QCheckBox("包含子文件夹", src_card)
+        self._recursive_cb = QCheckBox(tr("dialog.tile_split.recursive"), src_card)
         self._recursive_cb.setChecked(False)
         src_col.addWidget(self._recursive_cb)
         layout.addWidget(src_card)
@@ -174,10 +200,10 @@ class ImageSplitDialog(QDialog):
         out_col = QVBoxLayout(out_card)
         out_col.setContentsMargins(12, 10, 12, 10)
         out_col.setSpacing(6)
-        out_col.addWidget(make_section_label("输出目录（必填）", out_card))
+        out_col.addWidget(make_section_label(tr("dialog.tile_split.out_section"), out_card))
         out_row = QHBoxLayout()
         self._out_edit = QLineEdit(out_card)
-        out_btn = QPushButton("浏览", out_card)
+        out_btn = QPushButton(tr("common.browse"), out_card)
         out_btn.setFixedWidth(72)
         out_btn.clicked.connect(self._browse_output)
         out_row.addWidget(self._out_edit, 1)
@@ -190,7 +216,7 @@ class ImageSplitDialog(QDialog):
         tile_col = QVBoxLayout(tile_card)
         tile_col.setContentsMargins(12, 10, 12, 10)
         tile_col.setSpacing(8)
-        tile_col.addWidget(make_section_label("切分参数", tile_card))
+        tile_col.addWidget(make_section_label(tr("dialog.tile_split.params_section"), tile_card))
 
         wh_row = QHBoxLayout()
         wh_row.setSpacing(8)
@@ -202,9 +228,9 @@ class ImageSplitDialog(QDialog):
         self._tile_h.setRange(64, 32768)
         self._tile_h.setValue(1024)
         self._tile_h.setFixedWidth(90)
-        wh_row.addWidget(QLabel("瓦片宽"))
+        wh_row.addWidget(QLabel(tr("dialog.tile_split.tile_w")))
         wh_row.addWidget(self._tile_w)
-        wh_row.addWidget(QLabel("高"))
+        wh_row.addWidget(QLabel(tr("dialog.tile_split.tile_h")))
         wh_row.addWidget(self._tile_h)
         wh_row.addStretch(1)
         tile_col.addLayout(wh_row)
@@ -221,9 +247,9 @@ class ImageSplitDialog(QDialog):
         self._format.addItems(list(OUTPUT_FORMATS))
         self._format.setCurrentText("PNG")
         self._format.setFixedWidth(90)
-        param_row.addWidget(QLabel("重叠率"))
+        param_row.addWidget(QLabel(tr("dialog.tile_split.overlap")))
         param_row.addWidget(self._overlap)
-        param_row.addWidget(QLabel("输出格式"))
+        param_row.addWidget(QLabel(tr("dialog.tile_split.format")))
         param_row.addWidget(self._format)
         param_row.addStretch(1)
         tile_col.addLayout(param_row)
@@ -231,11 +257,11 @@ class ImageSplitDialog(QDialog):
 
         # Detect info
         info_row = QHBoxLayout()
-        detect_btn = QPushButton("识别分辨率", self)
+        detect_btn = QPushButton(tr("dialog.tile_split.detect_info"), self)
         set_button_role(detect_btn, "secondary")
-        detect_btn.setFixedWidth(100)
+        detect_btn.setMinimumWidth(100)
         detect_btn.clicked.connect(self._detect_info)
-        self._info_label = QLabel("请选择影像或文件夹", self)
+        self._info_label = QLabel(tr("dialog.tile_split.info_idle"), self)
         self._info_label.setStyleSheet(
             f"color: {INK_SECONDARY}; font-family: {FONT_MONO}; font-size: 11.5px; background: transparent;"
         )
@@ -248,7 +274,7 @@ class ImageSplitDialog(QDialog):
         self._progress.setFixedHeight(10)
         layout.addWidget(self._progress)
 
-        self._status = QLabel("就绪", self)
+        self._status = QLabel(tr("common.ready"), self)
         self._status.setStyleSheet(f"color: {INK_SECONDARY}; font-size: 11.5px; background: transparent;")
         layout.addWidget(self._status)
 
@@ -256,21 +282,21 @@ class ImageSplitDialog(QDialog):
         self._log.setReadOnly(True)
         self._log.setMinimumHeight(80)
         self._log.setMaximumHeight(140)
-        self._log.setPlaceholderText("处理日志...")
+        self._log.setPlaceholderText(tr("dialog.tile_split.log_placeholder"))
         self._log.setStyleSheet(f"font-family: {FONT_MONO}; font-size: 11px;")
         layout.addWidget(self._log)
 
         btn_row = QHBoxLayout()
-        self._run_btn = QPushButton("开始切分", self)
+        self._run_btn = QPushButton(tr("dialog.tile_split.run_btn"), self)
         set_button_role(self._run_btn, "primary")
         self._run_btn.setMinimumWidth(100)
         self._run_btn.clicked.connect(self._start)
-        self._cancel_btn = QPushButton("取消", self)
+        self._cancel_btn = QPushButton(tr("common.cancel"), self)
         set_button_role(self._cancel_btn, "secondary")
         self._cancel_btn.setMinimumWidth(80)
         self._cancel_btn.setEnabled(False)
         self._cancel_btn.clicked.connect(self._on_cancel_clicked)
-        self._close_btn = QPushButton("关闭", self)
+        self._close_btn = QPushButton(tr("common.close"), self)
         set_button_role(self._close_btn, "secondary")
         self._close_btn.setMinimumWidth(80)
         self._close_btn.clicked.connect(self.reject)
@@ -302,47 +328,47 @@ class ImageSplitDialog(QDialog):
     def _browse_file(self):
         path, _ = QFileDialog.getOpenFileName(
             self,
-            "选择影像",
+            tr("dialog.resize.pick_file_title"),
             "",
-            "Images (*.png *.jpg *.jpeg *.bmp *.tif *.tiff *.webp);;All (*.*)",
+            tr("common.images_filter"),
         )
         if path:
             self._src_edit.setText(path)
             self._detect_info()
 
     def _browse_dir(self):
-        path = QFileDialog.getExistingDirectory(self, "选择文件夹")
+        path = QFileDialog.getExistingDirectory(self, tr("dialog.resize.pick_dir_title"))
         if path:
             self._src_edit.setText(path)
             self._detect_info()
 
     def _browse_output(self):
-        path = QFileDialog.getExistingDirectory(self, "选择输出目录")
+        path = QFileDialog.getExistingDirectory(self, tr("dialog.resize.pick_out_title"))
         if path:
             self._out_edit.setText(path)
 
     def _detect_info(self):
         src = self._src_edit.text().strip()
         if not src:
-            self._info_label.setText("未选择输入")
+            self._info_label.setText(tr("dialog.tile_split.info_none"))
             return
         p = Path(src)
         images = collect_images(p, recursive=self._recursive_cb.isChecked())
         if not images:
-            self._info_label.setText("未发现支持的影像")
+            self._info_label.setText(tr("dialog.tile_split.info_no_images"))
             return
         try:
             with Image.open(images[0]) as im:
                 im = ImageOps.exif_transpose(im) or im
                 w, h = im.size
                 dpi = im.info.get("dpi")
-            prefix = f"{len(images)} 张 · 首张 " if len(images) > 1 else ""
+            prefix = tr("dialog.tile_split.info_prefix", count=len(images)) if len(images) > 1 else ""
             if dpi:
                 self._info_label.setText(f"{prefix}{w}×{h}px, DPI {dpi}")
             else:
                 self._info_label.setText(f"{prefix}{w}×{h}px")
         except Exception as e:
-            self._info_label.setText(f"识别失败: {e}")
+            self._info_label.setText(tr("dialog.tile_split.info_err", err=e))
 
     def _set_busy(self, busy: bool):
         self._busy = busy
@@ -357,18 +383,20 @@ class ImageSplitDialog(QDialog):
         src = self._src_edit.text().strip()
         out = self._out_edit.text().strip()
         if not src or not out:
-            QMessageBox.warning(self, "提示", "请设置输入与输出目录")
+            QMessageBox.warning(self, tr("common.tip"), tr("dialog.tile_split.warn_dirs"))
             return
 
         src_path = Path(src)
         out_dir = Path(out)
         if not src_path.exists():
-            QMessageBox.critical(self, "错误", f"路径不存在: {src}")
+            QMessageBox.critical(
+                self, tr("common.error"), tr("dialog.tile_split.path_not_found", path=src)
+            )
             return
 
         images = collect_images(src_path, recursive=self._recursive_cb.isChecked())
         if not images:
-            QMessageBox.warning(self, "提示", "未找到支持的图像文件")
+            QMessageBox.warning(self, tr("common.tip"), tr("dialog.tile_split.no_supported"))
             return
 
         tw = self._tile_w.value()
@@ -381,15 +409,17 @@ class ImageSplitDialog(QDialog):
                 images, src_path, out_dir, tw, th, ov, fmt
             )
         except Exception as e:
-            QMessageBox.critical(self, "错误", f"规划输出失败: {e}")
+            QMessageBox.critical(
+                self, tr("common.error"), tr("dialog.tile_split.plan_err", err=e)
+            )
             return
 
         conflicts = existing_targets(planned)
         if conflicts:
             reply = QMessageBox.question(
                 self,
-                "确认覆盖",
-                f"将覆盖已有的 {len(conflicts)} 个文件，是否继续？",
+                tr("common.confirm_overwrite"),
+                tr("dialog.tile_split.overwrite_msg", count=len(conflicts)),
                 QMessageBox.Yes | QMessageBox.No,
                 QMessageBox.No,
             )
@@ -399,7 +429,14 @@ class ImageSplitDialog(QDialog):
         out_dir.mkdir(parents=True, exist_ok=True)
         self._set_busy(True)
         self._progress.setValue(0)
-        msg = f"开始切分 {len(images)} 张 · 预计 {total_tiles} 瓦片 · {tw}×{th} · 重叠 {ov:.0%}"
+        msg = tr(
+            "dialog.tile_split.start_msg",
+            count=len(images),
+            tiles=total_tiles,
+            tw=tw,
+            th=th,
+            ov=ov,
+        )
         self._status.setText(msg)
         self._append_log(msg)
 
@@ -421,15 +458,15 @@ class ImageSplitDialog(QDialog):
     def _on_progress(self, pct: int, msg: str):
         self._progress.setValue(pct)
         self._status.setText(msg)
-        if msg.startswith("✓") or msg.startswith("✗") or msg.startswith("完成"):
+        if msg.startswith("✓") or msg.startswith("✗") or msg.startswith("完成") or msg.startswith("Done"):
             self._append_log(msg)
 
     def _on_finished(self, images_ok: int, tiles: int, cancelled: bool):
         self._set_busy(False)
         if cancelled:
-            summary = f"已取消: 完成 {images_ok} 张图，写出 {tiles} 瓦片"
+            summary = tr("dialog.tile_split.done_cancelled", ok=images_ok, tiles=tiles)
         else:
-            summary = f"完成: {images_ok} 张图，共 {tiles} 瓦片"
+            summary = tr("dialog.tile_split.done_ok", ok=images_ok, tiles=tiles)
             self._progress.setValue(100)
         self._status.setText(summary)
         self._append_log(summary)
@@ -438,7 +475,7 @@ class ImageSplitDialog(QDialog):
     def _on_cancel_clicked(self):
         if self._worker and self._busy:
             self._worker.cancel()
-            self._status.setText("正在取消…")
+            self._status.setText(tr("common.cancelling"))
             self._cancel_btn.setEnabled(False)
 
     def reject(self):

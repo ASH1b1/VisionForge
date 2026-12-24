@@ -25,6 +25,8 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QMenu,
     QMessageBox,
+    QPushButton,
+    QSizePolicy,
     QSplitter,
     QStackedWidget,
     QStyle,
@@ -34,6 +36,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import tr
 from ..styles.theme_tokens import (
     ACCENT_CINNABAR,
     ACCENT_CINNABAR_TINT,
@@ -207,6 +210,9 @@ class ExplorerPanel(QWidget):
     class_renamed = Signal(int, str)     # class_id, new_name
     class_deleted = Signal(int)          # class_id
     class_selected = Signal(int)         # class_id
+    dataset_add_requested = Signal()
+    dataset_delete_requested = Signal(list)  # sorted list[int] of frame indices
+    dataset_undo_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -268,9 +274,9 @@ class ExplorerPanel(QWidget):
         top_layout.setContentsMargins(10, 10, 10, 8)
         top_layout.setSpacing(6)
 
-        explorer_header = QLabel("资源管理器", top_box)
-        explorer_header.setObjectName("sectionTitle")
-        top_layout.addWidget(explorer_header)
+        self._explorer_header = QLabel(tr("explorer.title"), top_box)
+        self._explorer_header.setObjectName("sectionTitle")
+        top_layout.addWidget(self._explorer_header)
 
         self._file_stack = QStackedWidget(top_box)
 
@@ -283,15 +289,16 @@ class ExplorerPanel(QWidget):
         fe_icon.setPixmap(make_icon("folder_empty", INK_MUTED, 30).pixmap(30, 30))
         fe_icon.setAlignment(Qt.AlignCenter)
         fe_icon.setStyleSheet("background: transparent;")
-        fe_text = QLabel("暂未导入影像", file_empty)
-        fe_text.setObjectName("emptyHint")
-        fe_text.setAlignment(Qt.AlignCenter)
+        self._file_empty_label = QLabel(tr("explorer.empty_images"), file_empty)
+        self._file_empty_label.setObjectName("emptyHint")
+        self._file_empty_label.setAlignment(Qt.AlignCenter)
         fe_layout.addWidget(fe_icon)
-        fe_layout.addWidget(fe_text)
+        fe_layout.addWidget(self._file_empty_label)
         self._file_stack.addWidget(file_empty)
 
         # File thumbnail list
         self.file_list = QListWidget(self._file_stack)
+        self.file_list.setSelectionMode(QListWidget.ExtendedSelection)
         self.file_list.setMouseTracking(True)
         self.file_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.file_list.setItemDelegate(
@@ -300,6 +307,28 @@ class ExplorerPanel(QWidget):
         self._file_stack.addWidget(self.file_list)
 
         top_layout.addWidget(self._file_stack, stretch=1)
+
+        # Dataset Add / Delete / Undo buttons
+        dataset_action_row = QHBoxLayout()
+        dataset_action_row.setContentsMargins(0, 2, 0, 0)
+        dataset_action_row.setSpacing(6)
+        self.add_dataset_btn = QPushButton(tr("explorer.dataset_add"), top_box)
+        self.add_dataset_btn.setToolTip(tr("explorer.dataset_add_tip"))
+        self.delete_dataset_btn = QPushButton(tr("explorer.dataset_delete"), top_box)
+        self.delete_dataset_btn.setToolTip(tr("explorer.dataset_delete_tip"))
+        self.undo_dataset_btn = QPushButton(tr("explorer.dataset_undo"), top_box)
+        self.undo_dataset_btn.setToolTip(tr("explorer.dataset_undo_tip"))
+        for btn in (self.add_dataset_btn, self.delete_dataset_btn, self.undo_dataset_btn):
+            btn.setProperty("role", "secondary")
+            btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            btn.setFixedHeight(28)
+            btn.setStyleSheet("padding: 3px 6px;")
+            btn.setCursor(Qt.PointingHandCursor)
+            dataset_action_row.addWidget(btn)
+        self.delete_dataset_btn.setEnabled(False)
+        self.undo_dataset_btn.setEnabled(False)
+        top_layout.addLayout(dataset_action_row)
+
         splitter.addWidget(top_box)
 
         # ==================== Bottom: Classes (38%) ====================
@@ -310,9 +339,9 @@ class ExplorerPanel(QWidget):
 
         class_header_row = QHBoxLayout()
         class_header_row.setContentsMargins(0, 0, 0, 0)
-        class_title = QLabel("类别", bottom_box)
-        class_title.setObjectName("sectionTitle")
-        class_header_row.addWidget(class_title)
+        self._class_title = QLabel(tr("explorer.classes_title"), bottom_box)
+        self._class_title.setObjectName("sectionTitle")
+        class_header_row.addWidget(self._class_title)
         class_header_row.addStretch(1)
 
         self.add_class_btn = QToolButton(bottom_box)
@@ -321,7 +350,7 @@ class ExplorerPanel(QWidget):
         self.add_class_btn.setIconSize(QSize(15, 15))
         self.add_class_btn.setFixedSize(24, 24)
         self.add_class_btn.setCursor(Qt.PointingHandCursor)
-        self.add_class_btn.setToolTip("添加新类别")
+        self.add_class_btn.setToolTip(tr("explorer.add_class_tip"))
         class_header_row.addWidget(self.add_class_btn)
         bottom_layout.addLayout(class_header_row)
 
@@ -330,10 +359,10 @@ class ExplorerPanel(QWidget):
         class_empty = QWidget(self._class_stack)
         ce_layout = QVBoxLayout(class_empty)
         ce_layout.setAlignment(Qt.AlignCenter)
-        ce_text = QLabel("暂无类别", class_empty)
-        ce_text.setObjectName("emptyHint")
-        ce_text.setAlignment(Qt.AlignCenter)
-        ce_layout.addWidget(ce_text)
+        self._class_empty_label = QLabel(tr("explorer.empty_classes"), class_empty)
+        self._class_empty_label.setObjectName("emptyHint")
+        self._class_empty_label.setAlignment(Qt.AlignCenter)
+        ce_layout.addWidget(self._class_empty_label)
         self._class_stack.addWidget(class_empty)
 
         self.class_list = QListWidget(self._class_stack)
@@ -357,7 +386,7 @@ class ExplorerPanel(QWidget):
         bottom_layout.addWidget(self._class_stack, stretch=1)
 
         # Keep subtle status label attribute for any caller inspecting it
-        self.current_class_label = QLabel("当前: 无", bottom_box)
+        self.current_class_label = QLabel(tr("explorer.current_class_none"), bottom_box)
         self.current_class_label.setVisible(False)
         bottom_layout.addWidget(self.current_class_label)
 
@@ -371,6 +400,10 @@ class ExplorerPanel(QWidget):
         self.class_list.itemClicked.connect(self._on_class_item_clicked)
         self.class_list.itemChanged.connect(self._on_class_item_changed)
         self.file_list.itemClicked.connect(self._on_file_item_clicked)
+        self.file_list.itemSelectionChanged.connect(self._sync_dataset_action_buttons)
+        self.add_dataset_btn.clicked.connect(self.dataset_add_requested.emit)
+        self.delete_dataset_btn.clicked.connect(self._on_delete_dataset_clicked)
+        self.undo_dataset_btn.clicked.connect(self.dataset_undo_requested.emit)
 
     # ==================== File Explorer Management ====================
 
@@ -390,6 +423,7 @@ class ExplorerPanel(QWidget):
         if not files:
             self._file_stack.setCurrentIndex(0)
             self.file_list.blockSignals(False)
+            self._sync_dataset_action_buttons()
             return
 
         self._file_stack.setCurrentIndex(1)
@@ -420,6 +454,7 @@ class ExplorerPanel(QWidget):
             self.file_list.addItem(item)
 
         self.file_list.blockSignals(False)
+        self._sync_dataset_action_buttons()
 
     def set_current_frame(self, frame_index: int) -> None:
         self.file_list.blockSignals(True)
@@ -433,6 +468,7 @@ class ExplorerPanel(QWidget):
             self.file_list.clearSelection()
         finally:
             self.file_list.blockSignals(False)
+            self._sync_dataset_action_buttons()
 
     def clear_files(self) -> None:
         self._all_files = []
@@ -440,6 +476,26 @@ class ExplorerPanel(QWidget):
         self._thumb_cache.clear()
         self.file_list.clear()
         self._file_stack.setCurrentIndex(0)
+        self._sync_dataset_action_buttons()
+
+    def get_selected_frame_indices(self) -> List[int]:
+        indices = set()
+        for item in self.file_list.selectedItems():
+            frame_idx = item.data(ROLE_FRAME_INDEX)
+            if frame_idx is not None:
+                indices.add(int(frame_idx))
+        return sorted(indices)
+
+    def _sync_dataset_action_buttons(self) -> None:
+        self.delete_dataset_btn.setEnabled(bool(self.get_selected_frame_indices()))
+
+    def _on_delete_dataset_clicked(self) -> None:
+        indices = self.get_selected_frame_indices()
+        if indices:
+            self.dataset_delete_requested.emit(indices)
+
+    def set_dataset_undo_enabled(self, enabled: bool) -> None:
+        self.undo_dataset_btn.setEnabled(bool(enabled))
 
     def _on_file_item_clicked(self, item: QListWidgetItem) -> None:
         frame_idx = item.data(ROLE_FRAME_INDEX)
@@ -488,9 +544,28 @@ class ExplorerPanel(QWidget):
                 self.class_list.setCurrentItem(item)
                 break
         if class_id is not None and class_id in self._class_names:
-            self.current_class_label.setText(f"当前: {self._class_names[class_id]}")
+            self.current_class_label.setText(tr("explorer.current_class", name=self._class_names[class_id]))
         else:
-            self.current_class_label.setText("当前: 无")
+            self.current_class_label.setText(tr("explorer.current_class_none"))
+
+    def retranslate_ui(self) -> None:
+        self._explorer_header.setText(tr("explorer.title"))
+        self._file_empty_label.setText(tr("explorer.empty_images"))
+        self.add_dataset_btn.setText(tr("explorer.dataset_add"))
+        self.add_dataset_btn.setToolTip(tr("explorer.dataset_add_tip"))
+        self.delete_dataset_btn.setText(tr("explorer.dataset_delete"))
+        self.delete_dataset_btn.setToolTip(tr("explorer.dataset_delete_tip"))
+        self.undo_dataset_btn.setText(tr("explorer.dataset_undo"))
+        self.undo_dataset_btn.setToolTip(tr("explorer.dataset_undo_tip"))
+        self._class_title.setText(tr("explorer.classes_title"))
+        self.add_class_btn.setToolTip(tr("explorer.add_class_tip"))
+        self._class_empty_label.setText(tr("explorer.empty_classes"))
+        if self._selected_class_id is not None and self._selected_class_id in self._class_names:
+            self.current_class_label.setText(
+                tr("explorer.current_class", name=self._class_names[self._selected_class_id])
+            )
+        else:
+            self.current_class_label.setText(tr("explorer.current_class_none"))
 
     def get_selected_class_id(self) -> Optional[int]:
         return self._selected_class_id
@@ -524,8 +599,8 @@ class ExplorerPanel(QWidget):
     def _add_class(self) -> None:
         class_name, ok = QInputDialog.getText(
             self,
-            "添加类别",
-            "输入类别名称:",
+            tr("explorer.add_class_title"),
+            tr("explorer.add_class_prompt"),
             text=f"class_{self._next_class_id}",
         )
         if ok and class_name.strip():
@@ -536,15 +611,15 @@ class ExplorerPanel(QWidget):
     def _remove_class(self) -> None:
         current_item = self.class_list.currentItem()
         if current_item is None:
-            QMessageBox.information(self, "提示", "请选择要删除的类别")
+            QMessageBox.information(self, tr("common.tip"), tr("explorer.select_class_delete"))
             return
 
         class_id = current_item.data(Qt.UserRole)
-        class_name = self._class_names.get(class_id, "未知")
+        class_name = self._class_names.get(class_id, tr("common.unknown"))
         reply = QMessageBox.question(
             self,
-            "确认删除",
-            f"确定删除类别 '{class_name}'?\n\n该类别下的所有标注将被一并删除。",
+            tr("explorer.confirm_delete_title"),
+            tr("explorer.confirm_delete_msg", name=class_name),
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No,
         )
@@ -553,20 +628,20 @@ class ExplorerPanel(QWidget):
             self.class_deleted.emit(class_id)
             if self._selected_class_id == class_id:
                 self._selected_class_id = None
-                self.current_class_label.setText("当前: 无")
+                self.current_class_label.setText(tr("explorer.current_class_none"))
 
     def _rename_class(self) -> None:
         current_item = self.class_list.currentItem()
         if current_item is None:
-            QMessageBox.information(self, "提示", "请选择要重命名的类别")
+            QMessageBox.information(self, tr("common.tip"), tr("explorer.select_class_rename"))
             return
 
         class_id = current_item.data(Qt.UserRole)
-        old_name = self._class_names.get(class_id, "未知")
+        old_name = self._class_names.get(class_id, tr("common.unknown"))
         new_name, ok = QInputDialog.getText(
             self,
-            "重命名类别",
-            "输入新的类别名称:",
+            tr("explorer.rename_class_title"),
+            tr("explorer.rename_class_prompt"),
             text=old_name,
         )
         if ok and new_name.strip() and new_name.strip() != old_name:
@@ -580,10 +655,10 @@ class ExplorerPanel(QWidget):
             self._selected_class_id = class_id
             self.class_selected.emit(class_id)
             if class_id in self._class_names:
-                self.current_class_label.setText(f"当前: {self._class_names[class_id]}")
+                self.current_class_label.setText(tr("explorer.current_class", name=self._class_names[class_id]))
         else:
             self._selected_class_id = None
-            self.current_class_label.setText("当前: 无")
+            self.current_class_label.setText(tr("explorer.current_class_none"))
 
     def _on_class_item_clicked(self, item: QListWidgetItem) -> None:
         class_id = item.data(Qt.UserRole)
@@ -604,15 +679,35 @@ class ExplorerPanel(QWidget):
     # ==================== Context Menu ====================
 
     def contextMenuEvent(self, event) -> None:
+        pos_in_files = self.file_list.mapFrom(self, event.pos())
+        if self.file_list.isVisible() and self.file_list.rect().contains(pos_in_files):
+            item = self.file_list.itemAt(pos_in_files)
+            if item is not None and not item.isSelected():
+                self.file_list.clearSelection()
+                item.setSelected(True)
+                self.file_list.setCurrentItem(item)
+            menu = QMenu(self)
+            menu.addAction(tr("explorer.dataset_add"), self.dataset_add_requested.emit)
+            del_act = menu.addAction(
+                tr("explorer.dataset_delete"), self._on_delete_dataset_clicked
+            )
+            del_act.setEnabled(bool(self.get_selected_frame_indices()))
+            undo_act = menu.addAction(
+                tr("explorer.dataset_undo"), self.dataset_undo_requested.emit
+            )
+            undo_act.setEnabled(self.undo_dataset_btn.isEnabled())
+            menu.exec(event.globalPos())
+            return
+
         pos_in_classes = self.class_list.mapFrom(self, event.pos())
         if self.class_list.rect().contains(pos_in_classes):
             item = self.class_list.itemAt(pos_in_classes)
             menu = QMenu(self)
-            menu.addAction("添加类别", self._add_class)
+            menu.addAction(tr("explorer.menu_add_class"), self._add_class)
             if item is not None:
                 self.class_list.setCurrentItem(item)
-                menu.addAction("重命名类别", self._rename_class)
-                menu.addAction("删除类别", self._remove_class)
+                menu.addAction(tr("explorer.menu_rename_class"), self._rename_class)
+                menu.addAction(tr("explorer.menu_delete_class"), self._remove_class)
                 menu.addSeparator()
-                menu.addAction("设为当前类别", lambda: self._on_class_item_clicked(item))
+                menu.addAction(tr("explorer.menu_set_current"), lambda: self._on_class_item_clicked(item))
             menu.exec(event.globalPos())

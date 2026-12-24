@@ -6,6 +6,7 @@ from typing import List, Optional
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtGui import QImage
 
+from ..i18n import tr
 from ..dialogs.auto_annotate_dialog import _qimage_to_pil
 from ..dialogs.refine_segmentation_dialog import _prompt_from_class_names
 from ..models.auto_annotation_result import AutoAnnotationResult
@@ -52,18 +53,18 @@ class QuickDetectWorker(QThread):
     def run(self) -> None:
         ctrl = self._model_ctrl
         if ctrl is None:
-            self.failed.emit("缺少 ModelController")
+            self.failed.emit(tr("model.missing_controller"))
             return
         if self._detector_model is None or not self._detector_model.is_loaded():
-            self.failed.emit("检测模型未加载")
+            self.failed.emit(tr("model.detector_not_loaded"))
             return
 
         ctrl.acquire_inference_lease()
         try:
-            self.progress.emit("正在运行单帧检测...")
+            self.progress.emit(tr("model.quick_running"))
             pil_image = _qimage_to_pil(self._image)
             if pil_image is None:
-                self.failed.emit("无法读取当前画布图像")
+                self.failed.emit(tr("model.quick_read_failed"))
                 return
 
             result = self._detector_model.infer(
@@ -73,7 +74,7 @@ class QuickDetectWorker(QThread):
                 text_threshold=self._text_threshold,
             )
             if result is None:
-                self.failed.emit("模型返回空结果")
+                self.failed.emit(tr("model.quick_empty_result"))
                 return
             if not result.boxes:
                 self.finished_ok.emit([], self._frame_index)
@@ -103,7 +104,7 @@ class QuickDetectWorker(QThread):
                 and self._sam_model is not None
                 and self._sam_model.is_loaded()
             ):
-                self.progress.emit(f"正在通过 SAM3 补分割 ({len(detections)} 个目标)...")
+                self.progress.emit(tr("model.quick_sam_refining", count=len(detections)))
                 bboxes = [d.bbox for d in detections]
                 sam_prompt = self._prompt.strip() or _prompt_from_class_names(
                     self._project_class_names, []

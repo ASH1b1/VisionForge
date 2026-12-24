@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from ..i18n import tr
 from ..styles.theme_tokens import (
     ACCENT_CINNABAR,
     ACCENT_JADE,
@@ -34,7 +35,7 @@ class SplitConfigDialog(QDialog):
 
     def __init__(self, total_count: int, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("数据集划分配置")
+        self.setWindowTitle(tr("dialog.split.title"))
         apply_dialog_chrome(self, min_width=420)
         self._setup_ui(total_count)
 
@@ -45,8 +46,8 @@ class SplitConfigDialog(QDialog):
 
         layout.addWidget(
             make_dialog_header(
-                "数据集划分配置",
-                f"共 {total_count} 张影像，请设置 Train / Val / Test 比例（合计须为 100%）",
+                tr("dialog.split.title"),
+                tr("dialog.split.subtitle", count=total_count),
                 self,
             )
         )
@@ -56,14 +57,14 @@ class SplitConfigDialog(QDialog):
         c_layout.setContentsMargins(14, 12, 14, 12)
         c_layout.setSpacing(10)
 
-        c_layout.addWidget(make_section_label("快捷预设", card))
+        c_layout.addWidget(make_section_label(tr("dialog.split.presets_section"), card))
         preset_row = QHBoxLayout()
         preset_row.setSpacing(6)
         for label, values in [
             ("8:1:1", (80, 10, 10)),
             ("8:2:0", (80, 20, 0)),
             ("7:2:1", (70, 20, 10)),
-            ("全部 Train", (100, 0, 0)),
+            (tr("dialog.split.all_train"), (100, 0, 0)),
         ]:
             btn = QPushButton(label, card)
             set_button_role(btn, "secondary")
@@ -73,7 +74,7 @@ class SplitConfigDialog(QDialog):
         preset_row.addStretch(1)
         c_layout.addLayout(preset_row)
 
-        c_layout.addWidget(make_section_label("比例微调", card))
+        c_layout.addWidget(make_section_label(tr("dialog.split.ratios_section"), card))
         ratio_row = QHBoxLayout()
         ratio_row.setSpacing(8)
 
@@ -97,24 +98,24 @@ class SplitConfigDialog(QDialog):
         ratio_row.addStretch(1)
         c_layout.addLayout(ratio_row)
 
-        self._sum_label = QLabel("合计 = 100% ✓", card)
+        self._sum_label = QLabel(tr("dialog.split.sum_ok"), card)
         self._sum_label.setStyleSheet(
             f"color: {ACCENT_JADE}; font-family: {FONT_MONO}; font-weight: 700; background: transparent;"
         )
         c_layout.addWidget(self._sum_label)
         layout.addWidget(card)
 
-        self._fixed_seed = QCheckBox("固定随机种子（可复现划分结果）", self)
+        self._fixed_seed = QCheckBox(tr("dialog.split.fixed_seed"), self)
         self._fixed_seed.setChecked(True)
         self._fixed_seed.setStyleSheet(f"color: {INK_SECONDARY}; background: transparent;")
         layout.addWidget(self._fixed_seed)
 
         btn_row = QHBoxLayout()
         btn_row.addStretch(1)
-        cancel_btn = QPushButton("取消", self)
+        cancel_btn = QPushButton(tr("common.cancel"), self)
         set_button_role(cancel_btn, "secondary")
         cancel_btn.clicked.connect(self.reject)
-        self._ok_button = QPushButton("应用划分", self)
+        self._ok_button = QPushButton(tr("dialog.split.apply"), self)
         set_button_role(self._ok_button, "primary")
         self._ok_button.clicked.connect(self.accept)
         btn_row.addWidget(cancel_btn)
@@ -150,12 +151,12 @@ class SplitConfigDialog(QDialog):
         )
         valid = total == 100
         if valid:
-            self._sum_label.setText("合计 = 100% ✓")
+            self._sum_label.setText(tr("dialog.split.sum_ok"))
             self._sum_label.setStyleSheet(
                 f"color: {ACCENT_JADE}; font-family: {FONT_MONO}; font-weight: 700; background: transparent;"
             )
         else:
-            self._sum_label.setText(f"合计 = {total}% ✗（须为 100%）")
+            self._sum_label.setText(tr("dialog.split.sum_bad", total=total))
             self._sum_label.setStyleSheet(
                 f"color: {ACCENT_CINNABAR}; font-family: {FONT_MONO}; font-weight: 700; background: transparent;"
             )

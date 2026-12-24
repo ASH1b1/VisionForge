@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from ..i18n import tr
 from ..controllers.detect_controller import detections_from_raw
 from ..models.auto_annotation_result import AutoAnnotationResult
 from ..models.detector_protocol import (
@@ -82,16 +83,16 @@ class DetectWorker(QThread):
     def run(self) -> None:
         ctrl = self._model_ctrl
         if ctrl is None:
-            self.failed.emit("缺少 ModelController")
+            self.failed.emit(tr("model.missing_controller"))
             return
         ctrl.acquire_inference_lease()
         try:
-            self.progress.emit("正在推理…")
+            self.progress.emit(tr("dialog.detect.worker_running"))
             # Models accept path / ndarray / PIL — not raw QImage (same as auto-annotate).
             if isinstance(self._image, QImage):
                 pil_image = _qimage_to_pil(self._image)
                 if pil_image is None:
-                    self.failed.emit("无法将当前图像转换为可推理格式")
+                    self.failed.emit(tr("dialog.detect.worker_convert_err"))
                     return
             else:
                 pil_image = self._image
@@ -104,10 +105,10 @@ class DetectWorker(QThread):
             if self._cancelled:
                 return
             if result is None:
-                self.failed.emit("模型返回空结果")
+                self.failed.emit(tr("dialog.detect.worker_empty"))
                 return
             if not result.boxes:
-                self.progress.emit("未检测到目标")
+                self.progress.emit(tr("dialog.detect.worker_none"))
                 self.finished_ok.emit([])
                 return
             results = detections_from_raw(
@@ -122,7 +123,7 @@ class DetectWorker(QThread):
                 project_class_names=self._project_class_names,
                 unmatched=self._unmatched,
             )
-            self.progress.emit(f"完成，共 {len(results)} 个目标")
+            self.progress.emit(tr("dialog.detect.worker_done", count=len(results)))
             self.finished_ok.emit(results)
         except Exception as e:
             import traceback
@@ -145,7 +146,7 @@ class DetectDialog(QDialog):
         project_class_names=None,
     ):
         super().__init__(parent)
-        self.setWindowTitle("Detect — 检测预览")
+        self.setWindowTitle(tr("dialog.detect.title"))
         apply_dialog_chrome(self, min_width=480)
         self._image = image
         self._grounding = grounding_model
@@ -160,50 +161,50 @@ class DetectDialog(QDialog):
         layout.setSpacing(12)
 
         layout.addWidget(
-            make_dialog_header("Detect — 非破坏性检测预览", "预览检测结果与置信度过滤，不会写入工程标注", self)
+            make_dialog_header(tr("dialog.detect.header"), tr("dialog.detect.subtitle"), self)
         )
 
         card = make_card_frame(self)
         card_layout = QVBoxLayout(card)
         card_layout.setContentsMargins(14, 12, 14, 12)
         card_layout.setSpacing(8)
-        card_layout.addWidget(make_section_label("推理参数", card))
+        card_layout.addWidget(make_section_label(tr("dialog.detect.params_section"), card))
 
         form = QFormLayout()
         form.setSpacing(8)
         self._prompt_edit = QLineEdit(default_prompt, card)
-        self._prompt_edit.setPlaceholderText("例如: person, car")
-        form.addRow("文本提示", self._prompt_edit)
+        self._prompt_edit.setPlaceholderText(tr("dialog.detect.prompt_placeholder"))
+        form.addRow(tr("dialog.detect.prompt_row"), self._prompt_edit)
 
         self._box_spin = QDoubleSpinBox(card)
         self._box_spin.setRange(0.01, 1.0)
         self._box_spin.setSingleStep(0.05)
         self._box_spin.setValue(0.35)
-        form.addRow("Box 阈值", self._box_spin)
+        form.addRow(tr("dialog.detect.box_row"), self._box_spin)
 
         self._text_spin = QDoubleSpinBox(card)
         self._text_spin.setRange(0.01, 1.0)
         self._text_spin.setSingleStep(0.05)
         self._text_spin.setValue(0.25)
-        form.addRow("Text 阈值", self._text_spin)
+        form.addRow(tr("dialog.detect.text_row"), self._text_spin)
 
         self._nms_spin = QDoubleSpinBox(card)
         self._nms_spin.setRange(0.01, 1.0)
         self._nms_spin.setSingleStep(0.05)
         self._nms_spin.setValue(0.5)
-        form.addRow("NMS 阈值", self._nms_spin)
+        form.addRow(tr("dialog.detect.nms_row"), self._nms_spin)
 
         self._unmatched_combo = QComboBox(card)
-        self._unmatched_combo.addItem("创建新类", UNMATCHED_CREATE)
-        self._unmatched_combo.addItem("跳过未知类", UNMATCHED_SKIP)
-        form.addRow("未知类别", self._unmatched_combo)
+        self._unmatched_combo.addItem(tr("dialog.detect.unmatched_create"), UNMATCHED_CREATE)
+        self._unmatched_combo.addItem(tr("dialog.detect.unmatched_skip"), UNMATCHED_SKIP)
+        form.addRow(tr("dialog.detect.unmatched_row"), self._unmatched_combo)
         card_layout.addLayout(form)
         layout.addWidget(card)
 
         self._model_hint = make_notice_banner("", tone="amber", parent=self)
         if not self._requires_text_prompt():
-            self._prompt_edit.setPlaceholderText("YOLO ONNX 使用权重内类别，无需文本提示")
-            self._model_hint.setText("当前为自定义 YOLO ONNX：按模型类别出框，结果写入 Detect 预览，不改工程文件。")
+            self._prompt_edit.setPlaceholderText(tr("dialog.detect.prompt_yolo_placeholder"))
+            self._model_hint.setText(tr("dialog.detect.yolo_hint"))
         else:
             self._model_hint.setVisible(False)
         layout.addWidget(self._model_hint)
@@ -214,28 +215,28 @@ class DetectDialog(QDialog):
         self._progress.setVisible(False)
         layout.addWidget(self._progress)
 
-        self._status = QLabel("点击「开始检测」在画布上预览结果（不会写入标注）。", self)
+        self._status = QLabel(tr("dialog.detect.status_idle"), self)
         self._status.setWordWrap(True)
         self._status.setStyleSheet(f"color: {INK_SECONDARY}; font-size: 12px; background: transparent;")
         layout.addWidget(self._status)
 
         btn_row = QHBoxLayout()
         btn_row.setSpacing(8)
-        self._run_btn = QPushButton("开始检测", self)
+        self._run_btn = QPushButton(tr("dialog.detect.run_btn"), self)
         set_button_role(self._run_btn, "primary")
         self._run_btn.clicked.connect(self._start)
 
-        self._cancel_btn = QPushButton("取消任务", self)
+        self._cancel_btn = QPushButton(tr("dialog.detect.cancel_task_btn"), self)
         set_button_role(self._cancel_btn, "secondary")
         self._cancel_btn.setEnabled(False)
         self._cancel_btn.clicked.connect(self._cancel_worker)
 
-        self._accept_btn = QPushButton("应用到预览", self)
+        self._accept_btn = QPushButton(tr("dialog.detect.apply_btn"), self)
         set_button_role(self._accept_btn, "accent-jade")
         self._accept_btn.setEnabled(False)
         self._accept_btn.clicked.connect(self.accept)
 
-        close_btn = QPushButton("关闭", self)
+        close_btn = QPushButton(tr("common.close"), self)
         set_button_role(close_btn, "secondary")
         close_btn.clicked.connect(self.reject)
 
@@ -285,11 +286,11 @@ class DetectDialog(QDialog):
     def _start(self) -> None:
         detector = self._active_detector()
         if detector is None:
-            QMessageBox.warning(self, "警告", "请先加载检测模型")
+            QMessageBox.warning(self, tr("common.warning"), tr("msg.load_detector_first"))
             return
         prompt = self.get_prompt()
         if self._requires_text_prompt() and not prompt:
-            QMessageBox.warning(self, "警告", "请输入文本提示")
+            QMessageBox.warning(self, tr("common.warning"), tr("dialog.auto.prompt_warn"))
             return
 
         self._results = []
@@ -297,7 +298,7 @@ class DetectDialog(QDialog):
         self._progress.setVisible(True)
         self._run_btn.setEnabled(False)
         self._cancel_btn.setEnabled(True)
-        self._status.setText("检测中…")
+        self._status.setText(tr("dialog.detect.running"))
 
         self._worker = DetectWorker(
             image=self._image,
@@ -323,16 +324,16 @@ class DetectDialog(QDialog):
     def _cancel_worker(self) -> None:
         if self._worker is not None:
             self._worker.cancel()
-            self._status.setText("正在取消…")
+            self._status.setText(tr("common.cancelling"))
 
     def _on_ok(self, results: list) -> None:
         self._results = list(results)
         self._accept_btn.setEnabled(True)
-        self._status.setText(f"检测完成：{len(results)} 个目标。点击「应用到预览」。")
+        self._status.setText(tr("dialog.detect.done_msg", count=len(results)))
 
     def _on_fail(self, message: str) -> None:
-        QMessageBox.critical(self, "检测失败", message)
-        self._status.setText("检测失败")
+        QMessageBox.critical(self, tr("msg.detect_failed_title"), message)
+        self._status.setText(tr("msg.detect_failed_title"))
 
     def _on_thread_done(self) -> None:
         self._progress.setVisible(False)

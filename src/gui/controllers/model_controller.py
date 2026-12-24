@@ -3,8 +3,9 @@ from __future__ import annotations
 import logging
 import threading
 from typing import Any, Dict, List, Optional
-from PySide6.QtCore import QEventLoop, QObject, QTimer
+from PySide6.QtCore import QEventLoop, QObject, QTimer, Signal
 from PySide6.QtWidgets import QMessageBox, QWidget
+from ..i18n import tr
 from ..models.detector_protocol import (
     DETECTOR_GROUNDING_DINO,
     DETECTOR_IDS,
@@ -20,7 +21,13 @@ _SAM3_VRAM_ESTIMATE_GB = 4.5
 # Max time ensure_sam3_loaded will wait for async load (ms)
 _SAM3_LOAD_WAIT_TIMEOUT_MS = 600_000
 
-INFERENCE_BUSY_MESSAGE = "推理进行中，无法卸载或切换模型。请等待当前标注完成后再试。"
+INFERENCE_BUSY_MESSAGE = (
+    "Inference is running; cannot unload or switch models. Wait until the current task finishes."
+)
+
+
+def get_inference_busy_message() -> str:
+    return tr("model.inference_busy")
 
 
 def _lazy_import_torch():
@@ -38,6 +45,10 @@ class ModelController(QObject):
     VRAM confirmation:
       - ensure_sam3_loaded() shows allocated/free + estimate; OOM unloads SAM.
     """
+
+    loading_state_changed = Signal(str, bool)   # model_key, is_loading
+    loading_progress_changed = Signal(str, str)  # model_key, message
+    model_status_changed = Signal()
 
     def __init__(self, parent: QObject | None = None):
         super().__init__(parent)
@@ -124,12 +135,56 @@ class ModelController(QObject):
             return None
         return self._get_handle(detector_id)
 
+    def _on_grounding_progress(self, message: str) -> None:
+        self.loading_progress_changed.emit(DETECTOR_GROUNDING_DINO, message)
+
+    def _on_sam3_progress(self, message: str) -> None:
+        self.loading_progress_changed.emit("sam3", message)
+
+    def _on_onnx_yolo_progress(self, message: str) -> None:
+        self.loading_progress_changed.emit(DETECTOR_ONNX_YOLO, message)
+
+    def is_grounding_loading(self) -> bool:
+        return bool(self._grounding_loading)
+
+    def is_onnx_yolo_loading(self) -> bool:
+        return bool(self._onnx_yolo_loading)
+
+    def is_sam3_loading(self) -> bool:
+        return bool(self._sam_loading)
+
+    def is_model_loading(self, key: str) -> bool:
+        if key == DETECTOR_GROUNDING_DINO:
+            return bool(self._grounding_loading)
+        if key == "sam3":
+            return bool(self._sam_loading)
+        if key == DETECTOR_ONNX_YOLO:
+            return bool(self._onnx_yolo_loading)
+        return False
+
+    def is_any_model_loading(self) -> bool:
+        return bool(
+            self._grounding_loading or self._onnx_yolo_loading or self._sam_loading
+        )
+
+    def get_loading_models(self) -> List[str]:
+        active: List[str] = []
+        if self._grounding_loading:
+            active.append(DETECTOR_GROUNDING_DINO)
+        if self._sam_loading:
+            active.append("sam3")
+        if self._onnx_yolo_loading:
+            active.append(DETECTOR_ONNX_YOLO)
+        return active
+
     def unload_detector(self, detector_id: str) -> bool:
         if detector_id not in DETECTOR_IDS:
             raise ValueError(f"Unknown detector id: {detector_id}")
+        was_loading = False
         with self._inference_lock:
             if self._check_busy_locked(f"unload_{detector_id}"):
                 return False
+            was_loading = self._is_loading(detector_id)
             self._set_loading(detector_id, False)
             handle = self._get_handle(detector_id)
             self._set_handle(detector_id, None)
@@ -138,11 +193,22 @@ class ModelController(QObject):
                     DETECTOR_GROUNDING_DINO: self._on_grounding_load_finished,
                     DETECTOR_ONNX_YOLO: self._on_onnx_yolo_load_finished,
                 }[detector_id]
+                prog = {
+                    DETECTOR_GROUNDING_DINO: self._on_grounding_progress,
+                    DETECTOR_ONNX_YOLO: self._on_onnx_yolo_progress,
+                }[detector_id]
                 try:
                     handle.loading_finished.disconnect(finisher)
                 except (TypeError, RuntimeError, AttributeError):
                     pass
+                try:
+                    handle.loading_progress.disconnect(prog)
+                except (TypeError, RuntimeError, AttributeError):
+                    pass
                 handle.unload()
+        if was_loading:
+            self.loading_state_changed.emit(detector_id, False)
+        self.model_status_changed.emit()
         return True
 
     def _unload_other_detectors(self, keep_id: str) -> bool:
@@ -173,6 +239,8 @@ class ModelController(QObject):
         if handle.is_loaded():
             return True
         self._set_loading(detector_id, True)
+        self.loading_state_changed.emit(detector_id, True)
+        self.model_status_changed.emit()
         try:
             if sync and hasattr(handle, "load_sync"):
                 return bool(handle.load_sync())
@@ -181,9 +249,13 @@ class ModelController(QObject):
         finally:
             if sync:
                 self._set_loading(detector_id, False)
+                self.loading_state_changed.emit(detector_id, False)
+                self.model_status_changed.emit()
 
     def _on_onnx_yolo_load_finished(self, success: bool) -> None:
         self._onnx_yolo_loading = False
+        self.loading_state_changed.emit(DETECTOR_ONNX_YOLO, False)
+        self.model_status_changed.emit()
 
     def load_onnx_yolo(self, weights_path: str, parent_widget: QWidget | None = None) -> bool:
         """Start ONNX YOLO load. Returns False if blocked or unavailable."""
@@ -192,6 +264,8 @@ class ModelController(QObject):
         if self._refuse_if_inference_busy("load_onnx_yolo"):
             return False
         if not OnnxYoloModel.is_available():
+            return False
+        if self._onnx_yolo_loading:
             return False
         if not self._unload_other_detectors(DETECTOR_ONNX_YOLO):
             return False
@@ -206,19 +280,28 @@ class ModelController(QObject):
                     existing.loading_finished.disconnect(self._on_onnx_yolo_load_finished)
                 except (TypeError, RuntimeError):
                     pass
+                try:
+                    existing.loading_progress.disconnect(self._on_onnx_yolo_progress)
+                except (TypeError, RuntimeError):
+                    pass
                 existing.unload()
             model = OnnxYoloModel(weights_path)
             self._onnx_yolo = model
         if model.is_loaded():
-            return True
-        if self._onnx_yolo_loading:
             return True
         self._onnx_yolo_loading = True
         try:
             model.loading_finished.disconnect(self._on_onnx_yolo_load_finished)
         except (TypeError, RuntimeError):
             pass
+        try:
+            model.loading_progress.disconnect(self._on_onnx_yolo_progress)
+        except (TypeError, RuntimeError):
+            pass
+        model.loading_progress.connect(self._on_onnx_yolo_progress)
         model.loading_finished.connect(self._on_onnx_yolo_load_finished)
+        self.loading_state_changed.emit(DETECTOR_ONNX_YOLO, True)
+        self.model_status_changed.emit()
         model.load()
         return True
 
@@ -255,13 +338,22 @@ class ModelController(QObject):
                 self._grounding.loading_finished.disconnect(self._on_grounding_load_finished)
             except (TypeError, RuntimeError):
                 pass
+            try:
+                self._grounding.loading_progress.disconnect(self._on_grounding_progress)
+            except (TypeError, RuntimeError):
+                pass
+            self._grounding.loading_progress.connect(self._on_grounding_progress)
             self._grounding.loading_finished.connect(self._on_grounding_load_finished)
+            self.loading_state_changed.emit(DETECTOR_GROUNDING_DINO, True)
+            self.model_status_changed.emit()
             self._grounding.load()
         return True
 
     def _on_grounding_load_finished(self, success: bool) -> None:
         """Clear loading flag on success or failure so retries are not blocked."""
         self._grounding_loading = False
+        self.loading_state_changed.emit(DETECTOR_GROUNDING_DINO, False)
+        self.model_status_changed.emit()
 
     def unload_grounding_dino(self) -> bool:
         """Unload GroundingDINO. Returns False if blocked by inference lease."""
@@ -315,7 +407,14 @@ class ModelController(QObject):
             self._sam.loading_finished.disconnect(self._on_sam3_load_finished)
         except (TypeError, RuntimeError):
             pass
+        try:
+            self._sam.loading_progress.disconnect(self._on_sam3_progress)
+        except (TypeError, RuntimeError):
+            pass
+        self._sam.loading_progress.connect(self._on_sam3_progress)
         self._sam.loading_finished.connect(self._on_sam3_load_finished)
+        self.loading_state_changed.emit("sam3", True)
+        self.model_status_changed.emit()
         self._sam.load()
         return True
 
@@ -336,6 +435,8 @@ class ModelController(QObject):
             return True
 
         self._sam_loading = True
+        self.loading_state_changed.emit("sam3", True)
+        self.model_status_changed.emit()
         try:
             success, message = self._sam.load_sync()
         except Exception as exc:
@@ -345,6 +446,8 @@ class ModelController(QObject):
             return False
         finally:
             self._sam_loading = False
+            self.loading_state_changed.emit("sam3", False)
+            self.model_status_changed.emit()
 
         if not success:
             self._last_sam_error = message or (self._sam.get_last_error() if self._sam else None)
@@ -358,6 +461,8 @@ class ModelController(QObject):
             self._last_sam_error = None
         elif self._sam is not None:
             self._last_sam_error = self._sam.get_last_error()
+        self.loading_state_changed.emit("sam3", False)
+        self.model_status_changed.emit()
 
     def unload_sam3(self) -> bool:
         """Unload SAM3. Returns False if blocked by inference lease.
@@ -365,9 +470,11 @@ class ModelController(QObject):
         Holds `_inference_lock` through model.unload() so a worker cannot
         acquire a lease and infer while weights are being dropped.
         """
+        was_loading = False
         with self._inference_lock:
             if self._check_busy_locked("unload_sam3"):
                 return False
+            was_loading = bool(self._sam_loading)
             self._sam_loading = False
             # Quit nested wait loops first so ensure_sam3_loaded cannot hang
             for loop in list(self._sam_wait_loops):
@@ -381,8 +488,15 @@ class ModelController(QObject):
                     model.loading_finished.disconnect(self._on_sam3_load_finished)
                 except (TypeError, RuntimeError):
                     pass
+                try:
+                    model.loading_progress.disconnect(self._on_sam3_progress)
+                except (TypeError, RuntimeError):
+                    pass
                 # unload() emits loading_finished(False) for any remaining waiters
                 model.unload()
+        if was_loading:
+            self.loading_state_changed.emit("sam3", False)
+        self.model_status_changed.emit()
         return True
 
     def is_sam3_loaded(self) -> bool:
@@ -527,30 +641,31 @@ class ModelController(QObject):
         device = snap.get("device") or "unknown"
 
         if free is None:
-            free_txt = "N/A (CPU 或无法查询)"
+            free_txt = tr("model.vram_na_cpu")
             insufficient = False
         else:
             free_txt = f"{free:.1f} GB"
             insufficient = free < estimate
 
         total_txt = f"{total:.1f} GB" if total is not None else "N/A"
-        msg = (
-            f"即将加载 SAM3（估算约 {estimate:.1f} GB，含推理余量；仅为估算，非保证）。\n\n"
-            f"设备: {device}\n"
-            f"已用: {allocated:.1f} GB\n"
-            f"剩余: {free_txt}\n"
-            f"总量: {total_txt}\n\n"
+        msg = tr(
+            "model.vram_body",
+            estimate=estimate,
+            device=device,
+            allocated=allocated,
+            free=free_txt,
+            total=total_txt,
         )
         if insufficient:
-            msg += "剩余显存可能不足。建议先卸载其他模型或关闭占用 GPU 的程序。\n\n是否仍要尝试加载？"
+            msg += tr("model.vram_low")
             default_btn = QMessageBox.No
         else:
-            msg += "是否继续加载？"
+            msg += tr("model.vram_ok")
             default_btn = QMessageBox.Yes
 
         reply = QMessageBox.question(
             parent_widget,
-            "显存确认",
+            tr("model.vram_title"),
             msg,
             QMessageBox.Yes | QMessageBox.No,
             default_btn,
@@ -565,8 +680,8 @@ class ModelController(QObject):
             self.unload_sam3()
             QMessageBox.critical(
                 parent_widget,
-                "SAM3 加载失败",
-                f"加载 SAM3 时出错（已尝试卸载）：\n{exc}",
+                tr("model.sam3_load_failed_title"),
+                tr("model.sam3_load_exc", err=exc),
             )
             return False
 
@@ -578,7 +693,7 @@ class ModelController(QObject):
 
         ok = self._wait_sam3_load()
         if not ok:
-            err = self.get_last_sam_error() or "未知错误"
+            err = self.get_last_sam_error() or tr("common.unknown")
             # OOM-ish failures: ensure unloaded
             if self._sam is not None and not self.is_sam3_loaded():
                 self.unload_sam3()
@@ -586,8 +701,8 @@ class ModelController(QObject):
                 self.unload_sam3()
             QMessageBox.critical(
                 parent_widget,
-                "SAM3 加载失败",
-                f"无法加载 SAM3：\n{err}",
+                tr("model.sam3_load_failed_title"),
+                tr("model.sam3_load_err", err=err),
             )
             return False
         return True

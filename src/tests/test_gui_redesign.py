@@ -239,6 +239,8 @@ def test_select_tool_with_guard_prompts_and_reverts_or_activates(qtbot, monkeypa
     assert 0 in win.project.class_names
     assert win.project.class_names[0] == "drone"
     assert win.canvas._selected_class_id == 0
+    # Clear dirty flag so qtbot teardown closes cleanly without a blocking modal
+    win.project.is_modified = False
 
 
 def test_auto_annotate_dialog_redesign_controls_and_split_bar(qtbot, tmp_path: Path):
@@ -276,6 +278,9 @@ def test_auto_annotate_dialog_redesign_controls_and_split_bar(qtbot, tmp_path: P
 def test_about_dialog_displays_wechat_qr_contact_and_copyright(qtbot):
     from PySide6.QtWidgets import QLabel
 
+    from src.gui.i18n import LANG_EN, LANG_ZH, set_language
+
+    set_language(LANG_EN, persist=False)
     dlg = AboutDialog()
     qtbot.addWidget(dlg)
 
@@ -284,10 +289,18 @@ def test_about_dialog_displays_wechat_qr_contact_and_copyright(qtbot):
 
     all_text = "\n".join(lbl.text() for lbl in dlg.findChildren(QLabel))
     assert "Jade的工坊" in all_text
-    assert "公众号" in all_text
+    assert "WeChat" in all_text
     assert "Copyright © 2026 VisionForge" in all_text
     assert "张世杰" not in all_text
     assert "Zhang Shijie" not in all_text
     assert "Apache License 2.0" in all_text
+
+    set_language(LANG_ZH, persist=False)
+    dlg_zh = AboutDialog()
+    qtbot.addWidget(dlg_zh)
+    zh_text = "\n".join(lbl.text() for lbl in dlg_zh.findChildren(QLabel))
+    assert "Jade的工坊" in zh_text
+    assert "公众号" in zh_text
+    assert "Copyright © 2026 VisionForge" in zh_text
 
 

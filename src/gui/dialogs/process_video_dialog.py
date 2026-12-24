@@ -27,6 +27,7 @@ try:
     from ...utils.annotation_processor import process_raw_detections
 except ImportError:
     from utils.annotation_processor import process_raw_detections
+from ..i18n import tr
 from ..styles.theme_tokens import FONT_MONO, INK_PRIMARY, INK_SECONDARY
 from ..utils.class_utils import display_class_name, normalize_class_name
 from ..models.auto_annotation_result import AutoAnnotationResult
@@ -78,14 +79,14 @@ class VideoProcessThread(QThread):
     def run(self):
         """执行视频处理"""
         if self._model_ctrl is None:
-            self.finished.emit(False, "缺少 ModelController，无法持有推理租约")
+            self.finished.emit(False, tr("dialog.video.missing_ctrl"))
             return
         ctrl = self._model_ctrl
         ctrl.acquire_inference_lease()
         try:
             cap = cv2.VideoCapture(self.video_path)
             if not cap.isOpened():
-                self.finished.emit(False, "无法打开视频文件")
+                self.finished.emit(False, tr("dialog.video.worker_open_err"))
                 return
 
             total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
@@ -105,7 +106,7 @@ class VideoProcessThread(QThread):
                 (output_dir / "images" / split).mkdir(parents=True, exist_ok=True)
                 (output_dir / "labels" / split).mkdir(parents=True, exist_ok=True)
 
-            self.progress.emit(0, f"开始处理视频 (共 {total_frames} 帧)")
+            self.progress.emit(0, tr("dialog.video.worker_start", total=total_frames))
 
             frame_idx = 0
             saved_count = 0
@@ -119,7 +120,7 @@ class VideoProcessThread(QThread):
 
                 if frame_idx % self.sample_interval == 0:
                     pct = int(frame_idx / max(total_frames, 1) * 100)
-                    self.progress.emit(pct, f"处理帧 {frame_idx}/{total_frames}")
+                    self.progress.emit(pct, tr("dialog.video.worker_frame", idx=frame_idx, total=total_frames))
 
                     result = self.model.infer(
                         image=frame,
@@ -213,13 +214,13 @@ class VideoProcessThread(QThread):
                     )
 
             if self._is_running:
-                self.progress.emit(100, f"处理完成! 共保存 {saved_count} 帧")
-                self.finished.emit(True, f"成功处理 {saved_count} 帧")
+                self.progress.emit(100, tr("dialog.video.worker_done", count=saved_count))
+                self.finished.emit(True, tr("dialog.video.worker_done_summary", count=saved_count))
             else:
-                self.finished.emit(False, "处理已取消")
+                self.finished.emit(False, tr("dialog.video.worker_cancelled"))
 
         except Exception as e:
-            self.finished.emit(False, f"处理错误: {str(e)}")
+            self.finished.emit(False, tr("dialog.video.worker_error", err=str(e)))
         finally:
             ctrl.release_inference_lease()
 
@@ -289,7 +290,7 @@ class ProcessVideoDialog(QDialog):
         self._setup_ui()
 
     def _setup_ui(self):
-        self.setWindowTitle("处理视频 - GroundingDINO")
+        self.setWindowTitle(tr("dialog.video.title"))
         apply_dialog_chrome(self, min_width=520)
         self.setModal(True)
 
@@ -298,7 +299,7 @@ class ProcessVideoDialog(QDialog):
         layout.setSpacing(12)
 
         layout.addWidget(
-            make_dialog_header("视频抽帧与推理", "按采样间隔抽取视频帧并运行 GroundingDINO 检测", self)
+            make_dialog_header(tr("dialog.video.header"), tr("dialog.video.subtitle"), self)
         )
 
         # 视频元数据卡片
@@ -312,13 +313,13 @@ class ProcessVideoDialog(QDialog):
         )
         info_layout.addWidget(self.video_label)
 
-        meta_text = "视频信息读取中"
+        meta_text = tr("dialog.video.reading_meta")
         cap = cv2.VideoCapture(self.video_path)
         if cap.isOpened():
             frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
             fps = cap.get(cv2.CAP_PROP_FPS)
             duration = frames / fps if fps > 0 else 0
-            meta_text = f"总帧数 {frames} · 帧率 {fps:.2f} fps · 时长 {duration:.2f}s"
+            meta_text = tr("dialog.video.meta", frames=frames, fps=fps, duration=duration)
             cap.release()
         meta_lbl = QLabel(meta_text, info_card)
         meta_lbl.setStyleSheet(
@@ -332,47 +333,47 @@ class ProcessVideoDialog(QDialog):
         param_outer = QVBoxLayout(param_card)
         param_outer.setContentsMargins(14, 12, 14, 12)
         param_outer.setSpacing(8)
-        param_outer.addWidget(make_section_label("推理参数", param_card))
+        param_outer.addWidget(make_section_label(tr("dialog.video.params_section"), param_card))
 
         param_layout = QFormLayout()
         param_layout.setSpacing(8)
 
         self.class_prompt = QLineEdit("car, person, bicycle", param_card)
-        self.class_prompt.setPlaceholderText("用逗号分隔的类别列表 (英文)")
-        param_layout.addRow("类别提示:", self.class_prompt)
+        self.class_prompt.setPlaceholderText(tr("dialog.video.prompt_placeholder"))
+        param_layout.addRow(tr("dialog.video.prompt_row"), self.class_prompt)
 
         self.sample_interval = QSpinBox(param_card)
         self.sample_interval.setRange(1, 300)
         self.sample_interval.setValue(30)
-        self.sample_interval.setSuffix(" 帧")
-        param_layout.addRow("采样间隔:", self.sample_interval)
+        self.sample_interval.setSuffix(tr("dialog.video.frames_suffix"))
+        param_layout.addRow(tr("dialog.video.interval_row"), self.sample_interval)
 
         self.box_threshold = QDoubleSpinBox(param_card)
         self.box_threshold.setRange(0.0, 1.0)
         self.box_threshold.setValue(0.35)
         self.box_threshold.setSingleStep(0.05)
         self.box_threshold.setDecimals(2)
-        param_layout.addRow("Box 阈值:", self.box_threshold)
+        param_layout.addRow(tr("dialog.video.box_row"), self.box_threshold)
 
         self.text_threshold = QDoubleSpinBox(param_card)
         self.text_threshold.setRange(0.0, 1.0)
         self.text_threshold.setValue(0.25)
         self.text_threshold.setSingleStep(0.05)
         self.text_threshold.setDecimals(2)
-        param_layout.addRow("Text 阈值:", self.text_threshold)
+        param_layout.addRow(tr("dialog.video.text_row"), self.text_threshold)
 
         self.nms_threshold = QDoubleSpinBox(param_card)
         self.nms_threshold.setRange(0.0, 1.0)
         self.nms_threshold.setValue(0.5)
         self.nms_threshold.setSingleStep(0.05)
         self.nms_threshold.setDecimals(2)
-        param_layout.addRow("NMS 阈值:", self.nms_threshold)
+        param_layout.addRow(tr("dialog.video.nms_row"), self.nms_threshold)
 
-        self.gpu_checkbox = QCheckBox("使用 GPU 加速 (AMP)", param_card)
+        self.gpu_checkbox = QCheckBox(tr("dialog.video.gpu_cb"), param_card)
         self.gpu_checkbox.setChecked(True)
         param_layout.addRow("", self.gpu_checkbox)
 
-        self.export_json_checkbox = QCheckBox("同时导出 detections.json（含置信度）", param_card)
+        self.export_json_checkbox = QCheckBox(tr("dialog.video.export_json_cb"), param_card)
         self.export_json_checkbox.setChecked(False)
         param_layout.addRow("", self.export_json_checkbox)
 
@@ -380,7 +381,7 @@ class ProcessVideoDialog(QDialog):
         layout.addWidget(param_card)
 
         output_layout = QHBoxLayout()
-        output_lbl = QLabel("输出目录:", self)
+        output_lbl = QLabel(tr("dialog.video.output_dir"), self)
         output_lbl.setStyleSheet(f"color: {INK_SECONDARY}; font-size: 11.5px; background: transparent;")
         output_layout.addWidget(output_lbl)
         self.output_label = QLabel(str(self.output_dir), self)
@@ -391,6 +392,7 @@ class ProcessVideoDialog(QDialog):
         layout.addLayout(output_layout)
 
         self.progress_bar = QProgressBar(self)
+        self.progress_bar.setTextVisible(False)
         self.progress_bar.setFixedHeight(8)
         self.progress_bar.setVisible(False)
         layout.addWidget(self.progress_bar)
@@ -402,12 +404,12 @@ class ProcessVideoDialog(QDialog):
 
         button_layout = QHBoxLayout()
         button_layout.addStretch(1)
-        self.cancel_btn = QPushButton("取消", self)
+        self.cancel_btn = QPushButton(tr("common.cancel"), self)
         set_button_role(self.cancel_btn, "secondary")
         self.cancel_btn.clicked.connect(self.reject)
         self.cancel_btn.setEnabled(False)
 
-        self.start_btn = QPushButton("开始处理", self)
+        self.start_btn = QPushButton(tr("dialog.video.start_btn"), self)
         set_button_role(self.start_btn, "primary")
         self.start_btn.clicked.connect(self._start_processing)
 
@@ -418,23 +420,23 @@ class ProcessVideoDialog(QDialog):
     def _start_processing(self):
         """开始处理"""
         if not self.model.is_loaded():
-            QMessageBox.warning(self, "错误", "模型未加载，请等待模型加载完成")
+            QMessageBox.warning(self, tr("common.error"), tr("dialog.video.model_not_loaded"))
             return
 
         if self._model_ctrl is None:
-            QMessageBox.warning(self, "错误", "缺少 ModelController，无法启动视频推理")
+            QMessageBox.warning(self, tr("common.error"), tr("dialog.video.missing_ctrl"))
             return
 
         # 验证输入
         prompt = self.class_prompt.text().strip()
         if not prompt:
-            QMessageBox.warning(self, "错误", "请输入类别提示")
+            QMessageBox.warning(self, tr("common.error"), tr("dialog.video.prompt_required"))
             return
 
         # 更新 UI
         self.start_btn.setEnabled(False)
         self.cancel_btn.setEnabled(True)
-        self.cancel_btn.setText("停止")
+        self.cancel_btn.setText(tr("common.stop"))
         self.cancel_btn.clicked.disconnect()
         self.cancel_btn.clicked.connect(self._stop_processing)
         self.progress_bar.setVisible(True)
@@ -467,7 +469,7 @@ class ProcessVideoDialog(QDialog):
         """停止处理"""
         if self.process_thread and self.process_thread.isRunning():
             self.process_thread.stop()
-            self.status_label.setText("正在停止...")
+            self.status_label.setText(tr("common.stopping"))
 
     def _on_progress(self, progress, message):
         """更新进度"""
@@ -487,12 +489,13 @@ class ProcessVideoDialog(QDialog):
 
         if success:
             QMessageBox.information(
-                self, "完成",
-                f"{message}\n\n输出目录: {self.output_dir}"
+                self,
+                tr("common.done"),
+                tr("dialog.video.done_msg", message=message, out_dir=self.output_dir),
             )
             self.accept()
         else:
-            QMessageBox.warning(self, "错误", message)
+            QMessageBox.warning(self, tr("common.error"), message)
             self.reject()
 
     def get_results(self):

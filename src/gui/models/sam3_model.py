@@ -22,6 +22,7 @@ def _lazy_import_torch():
         _torch = _t
     return _torch
 
+from ..i18n import tr
 from ..utils.segmentation_utils import mask_to_polygon, normalize_polygon, xyxy_pixels_to_yolo
 from ..utils.sam_click_mask import select_mask_containing_click
 
@@ -75,8 +76,8 @@ class SAM3Model(QObject):
 
         def _load():
             try:
-                self.loading_progress.emit("检测设备...")
-                self.loading_progress.emit("加载 SAM3 模型（这可能需要几分钟）...")
+                self.loading_progress.emit(tr("model.progress_detect_device"))
+                self.loading_progress.emit(tr("model.progress_load_sam3"))
                 success, message = self.load_sync(expected_load_id=load_id)
                 with self._lock:
                     stale = load_id != self._load_id
@@ -86,15 +87,15 @@ class SAM3Model(QObject):
                     self.loading_finished.emit(False)
                     return
                 if success:
-                    self.loading_progress.emit(message or "SAM3 加载完成")
+                    self.loading_progress.emit(message or tr("model.progress_sam3_done"))
                     self.loading_finished.emit(True)
                 else:
-                    self.loading_progress.emit(f"加载失败: {message}")
+                    self.loading_progress.emit(tr("model.progress_load_failed", msg=message))
                     self.loading_finished.emit(False)
             except Exception as exc:
                 logger.error("SAM3 加载失败: %s", exc, exc_info=True)
                 self._last_error = str(exc)
-                self.loading_progress.emit(f"加载失败: {exc}")
+                self.loading_progress.emit(tr("model.progress_load_failed", msg=exc))
                 # Always emit so ensure/_wait_sam3_load cannot hang
                 self.loading_finished.emit(False)
 

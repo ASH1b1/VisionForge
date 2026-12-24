@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 
 from src.product_config import get_product_config
 
+from ..i18n import tr
 from ..styles.theme_tokens import (
     ACCENT_CINNABAR,
     ACCENT_CINNABAR_TINT,
@@ -42,7 +43,7 @@ class AboutDialog(QDialog):
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         self._cfg = get_product_config()
-        self.setWindowTitle(f"关于 {self._cfg.app_name}")
+        self.setWindowTitle(tr("dialog.about.title", name=self._cfg.app_name))
         apply_dialog_chrome(self, min_width=540)
         self._setup_ui()
 
@@ -107,7 +108,7 @@ class AboutDialog(QDialog):
         title_row.addStretch(1)
         title_col.addLayout(title_row)
 
-        sub = QLabel("视觉工坊 · AI 辅助标注工作台（Annotate & Detect 一体）", self)
+        sub = QLabel(tr("dialog.about.subtitle"), self)
         sub.setStyleSheet(f"color: {INK_SECONDARY}; font-size: 12px; background: transparent;")
         title_col.addWidget(sub)
         head.addLayout(title_col, stretch=1)
@@ -121,23 +122,23 @@ class AboutDialog(QDialog):
         card_layout.setContentsMargins(14, 12, 14, 12)
         card_layout.setSpacing(8)
 
-        cap_title = QLabel("核心工作流与格式支持", card)
+        cap_title = QLabel(tr("dialog.about.cap_title"), card)
         cap_title.setStyleSheet(
             f"color: {INK_PRIMARY}; font-size: 12.5px; font-weight: 600; background: transparent;"
         )
         card_layout.addWidget(cap_title)
 
         items = [
-            ("Annotate 模式", "GroundingDINO 文本提示检测与 SAM3 框/点选交互式多边形分割"),
-            ("Detect 预览模式", "非破坏性单帧与视频预览、置信度过滤与一键转入工程标注"),
-            ("自定义 YOLO 预标", "支持加载 Ultralytics 导出的检测 ONNX 闭集预标"),
-            ("全格式数据集生态", "YOLO（检测 / 分割 / 姿态 / OBB）、COCO、VOC 与 PNG Mask"),
+            (tr("dialog.about.cap_1_k"), tr("dialog.about.cap_1_v")),
+            (tr("dialog.about.cap_2_k"), tr("dialog.about.cap_2_v")),
+            (tr("dialog.about.cap_3_k"), tr("dialog.about.cap_3_v")),
+            (tr("dialog.about.cap_4_k"), tr("dialog.about.cap_4_v")),
         ]
         for name, desc in items:
             row = QHBoxLayout()
             row.setSpacing(8)
             k = QLabel(f"· {name}", card)
-            k.setFixedWidth(124)
+            k.setFixedWidth(138)
             k.setStyleSheet(
                 f"color: {INK_PRIMARY}; font-size: 12px; font-weight: 600; background: transparent;"
             )
@@ -174,14 +175,14 @@ class AboutDialog(QDialog):
         )
         comm_head.addWidget(accent_bar)
 
-        comm_title = QLabel("反馈交流与技术支持", community_card)
+        comm_title = QLabel(tr("dialog.about.comm_title"), community_card)
         comm_title.setStyleSheet(
             f"color: {INK_PRIMARY}; font-size: 12.5px; font-weight: 700; background: transparent;"
         )
         comm_head.addWidget(comm_title)
 
         gzh_pill = make_pill_badge(
-            "公众号 · Jade的工坊", ACCENT_CINNABAR_TINT, ACCENT_CINNABAR, community_card
+            tr("dialog.about.gzh_pill"), ACCENT_CINNABAR_TINT, ACCENT_CINNABAR, community_card
         )
         gzh_pill.setStyleSheet(gzh_pill.styleSheet() + " border: 1px solid #EBC5BF;")
         comm_head.addWidget(gzh_pill)
@@ -189,7 +190,7 @@ class AboutDialog(QDialog):
         comm_left.addLayout(comm_head)
 
         contact_lbl = QLabel(
-            "使用过程中遇到任何问题、Bug 反馈或功能建议，欢迎扫码关注微信公众号「Jade的工坊」联系作者。",
+            tr("dialog.about.contact"),
             community_card,
         )
         contact_lbl.setWordWrap(True)
@@ -199,7 +200,7 @@ class AboutDialog(QDialog):
         comm_left.addWidget(contact_lbl)
 
         tip_lbl = QLabel(
-            "关注后回复关键词 VF，可获取教程索引、版本更新与读者交流群入口。",
+            tr("dialog.about.tip"),
             community_card,
         )
         tip_lbl.setWordWrap(True)
@@ -230,14 +231,14 @@ class AboutDialog(QDialog):
         if qr_pm is not None:
             self.qr_label.setPixmap(qr_pm)
         else:
-            self.qr_label.setText("二维码未找到")
+            self.qr_label.setText(tr("dialog.about.qr_missing"))
             self.qr_label.setStyleSheet(
                 f"color: {INK_SECONDARY}; font-size: 11px; background: transparent; border: none;"
             )
         qr_box_layout.addWidget(self.qr_label)
         comm_right.addWidget(qr_box, alignment=Qt.AlignCenter)
 
-        qr_caption = QLabel("微信扫码关注", community_card)
+        qr_caption = QLabel(tr("dialog.about.qr_caption"), community_card)
         qr_caption.setAlignment(Qt.AlignCenter)
         qr_caption.setStyleSheet(
             f"color: {INK_SECONDARY}; font-size: 10.5px; background: transparent;"
@@ -249,9 +250,7 @@ class AboutDialog(QDialog):
 
         # Footer copyright, license & tech stack + Close button
         self.copyright_label = QLabel(
-            f"<b style='color:{INK_PRIMARY};'>Copyright © 2026 VisionForge</b><br/>"
-            "许可协议：自有代码遵循 Apache License 2.0 ｜ sam3_src 遵循 Meta SAM License ｜ 第三方依赖见 NOTICE<br/>"
-            "技术栈：PySide6 · OpenCV · PyTorch · Transformers",
+            tr("dialog.about.copyright_html", ink=INK_PRIMARY),
             self,
         )
         self.copyright_label.setWordWrap(True)
@@ -262,7 +261,7 @@ class AboutDialog(QDialog):
 
         btn_row = QHBoxLayout()
         btn_row.addStretch(1)
-        close_btn = QPushButton("关闭", self)
+        close_btn = QPushButton(tr("common.close"), self)
         set_button_role(close_btn, "primary")
         close_btn.setFixedWidth(88)
         close_btn.clicked.connect(self.accept)

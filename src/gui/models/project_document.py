@@ -158,6 +158,22 @@ class Action:
     description: str = ""
 
 
+@dataclass
+class DatasetSnapshot:
+    """Snapshot of dataset-level state for undo of add/delete operations."""
+
+    image_files: List[Path]
+    frame_annotations: Dict[int, List[Annotation]]
+    class_names: Dict[int, str]
+    split_map: Dict[int, str]
+    current_frame_index: int
+    histories: Dict[int, List[Action]]
+    history_indices: Dict[int, int]
+    kpt_shape: Optional[tuple[int, int]]
+    kpt_names: Optional[List[str]]
+    description: str = ""
+
+
 # ============================================================================
 # ProjectDocument
 # ============================================================================
@@ -181,6 +197,7 @@ class ProjectDocument(QObject):
     split_changed = Signal()
     dirty_changed = Signal(bool)
     history_changed = Signal()
+    dataset_undo_changed = Signal(bool)
     action_performed = Signal(str)
 
     def __init__(self, parent: QObject | None = None):
@@ -207,6 +224,8 @@ class ProjectDocument(QObject):
         self._history_indices: Dict[int, int] = {}
         self._next_id: int = 1
         self._history_enabled: bool = True
+        self._dataset_undo_stack: List[DatasetSnapshot] = []
+        self._max_dataset_undo: int = 50
 
     @property
     def is_modified(self) -> bool:
@@ -225,6 +244,253 @@ class ProjectDocument(QObject):
     @property
     def can_redo(self) -> bool:
         return self._history_index < len(self._history) - 1
+
+    @property
+    def can_undo_dataset(self) -> bool:
+        return bool(self._dataset_undo_stack)
+
+    def _capture_dataset_snapshot(self, description: str = "") -> DatasetSnapshot:
+        if self.image_files and 0 <= self._current_frame_index < len(self.image_files):
+            self._sync_current_to_frame()
+        return DatasetSnapshot(
+            image_files=list(self.image_files),
+            frame_annotations={
+                int(k): [self._coerce_annotation(a) for a in v]
+                for k, v in self.frame_annotations.items()
+            },
+            class_names=dict(self.class_names),
+            split_map=dict(self.split_map),
+            current_frame_index=self._current_frame_index,
+            histories=copy.deepcopy(self._histories),
+            history_indices=dict(self._history_indices),
+            kpt_shape=self.kpt_shape,
+            kpt_names=list(self.kpt_names) if self.kpt_names else None,
+            description=description,
+        )
+
+    def _push_dataset_snapshot(self, snapshot: DatasetSnapshot) -> None:
+        self._dataset_undo_stack.append(snapshot)
+        if len(self._dataset_undo_stack) > self._max_dataset_undo:
+            self._dataset_undo_stack = self._dataset_undo_stack[-self._max_dataset_undo:]
+        self.dataset_undo_changed.emit(True)
+
+    def append_images(self, paths: List[Path], *, description: str = "") -> tuple[int, int]:
+        """Append unique image files to the project, recording a dataset undo snapshot."""
+        existing = {Path(p).resolve() for p in self.image_files}
+        new_paths: List[Path] = []
+        skipped = 0
+        for raw_path in paths:
+            p = Path(raw_path)
+            key = p.resolve()
+            if key in existing:
+                skipped += 1
+                continue
+            existing.add(key)
+            new_paths.append(p)
+        if not new_paths:
+            return 0, skipped
+
+        self._push_dataset_snapshot(self._capture_dataset_snapshot(description))
+        was_empty = not self.image_files
+        self.image_files.extend(new_paths)
+        if was_empty:
+            self._current_frame_index = 0
+            self.current_annotations = []
+            self._selected_ids.clear()
+        self._mark_dirty()
+        return len(new_paths), skipped
+
+    def append_dataset(
+        self,
+        image_files: List[Path],
+        frame_annotations: Dict[int, List[Any]],
+        class_names: Dict[int, str],
+        split_map: Dict[int, str],
+        *,
+        kpt_shape: Optional[tuple[int, int]] = None,
+        kpt_names: Optional[List[str]] = None,
+        description: str = "",
+    ) -> Dict[str, int]:
+        """Merge an imported dataset into the current project with undo support."""
+        existing = {Path(p).resolve() for p in self.image_files}
+        kept: List[tuple[int, Path]] = []
+        skipped = 0
+        for old_idx, raw_path in enumerate(image_files):
+            p = Path(raw_path)
+            key = p.resolve()
+            if key in existing:
+                skipped += 1
+                continue
+            existing.add(key)
+            kept.append((old_idx, p))
+        if not kept:
+            return {
+                "added_images": 0,
+                "skipped_images": skipped,
+                "added_annotations": 0,
+                "added_classes": 0,
+            }
+
+        self._push_dataset_snapshot(self._capture_dataset_snapshot(description))
+        was_empty = not self.image_files
+
+        norm_to_cid: Dict[str, int] = {
+            str(cname).strip().lower(): cid
+            for cid, cname in self.class_names.items()
+        }
+        class_id_map: Dict[int, int] = {}
+        added_classes = 0
+        for old_cid, cname in sorted(class_names.items()):
+            norm = str(cname).strip().lower()
+            if norm in norm_to_cid:
+                class_id_map[int(old_cid)] = norm_to_cid[norm]
+            else:
+                next_cid = max(self.class_names.keys(), default=-1) + 1
+                self.class_names[next_cid] = cname
+                norm_to_cid[norm] = next_cid
+                class_id_map[int(old_cid)] = next_cid
+                added_classes += 1
+
+        added_anns = 0
+        for old_idx, img_path in kept:
+            new_idx = len(self.image_files)
+            self.image_files.append(img_path)
+            remapped_list: List[Annotation] = []
+            for raw_ann in frame_annotations.get(old_idx, []):
+                ann = self._coerce_annotation(raw_ann)
+                ann.class_id = class_id_map.get(ann.class_id, ann.class_id)
+                ann.id = self._next_id
+                self._next_id += 1
+                remapped_list.append(ann)
+            if remapped_list:
+                self.frame_annotations[new_idx] = remapped_list
+                added_anns += len(remapped_list)
+            if old_idx in split_map:
+                self.split_map[new_idx] = split_map[old_idx]
+
+        if self.kpt_shape is None and kpt_shape is not None:
+            self.kpt_shape = _as_kpt_shape(kpt_shape)
+        if self.kpt_names is None and kpt_names:
+            self.kpt_names = list(kpt_names)
+
+        if was_empty:
+            self._current_frame_index = 0
+            self.current_annotations = [
+                a.clone() for a in self.frame_annotations.get(0, [])
+            ]
+            self._selected_ids.clear()
+
+        self._mark_dirty()
+        self.split_changed.emit()
+        self.current_annotations_changed.emit(self.visible_annotations)
+        return {
+            "added_images": len(kept),
+            "skipped_images": skipped,
+            "added_annotations": added_anns,
+            "added_classes": added_classes,
+        }
+
+    def remove_images(self, frame_indices: List[int], *, description: str = "") -> int:
+        """Remove images at the given frame indices and re-index all per-frame maps."""
+        remove_set = {
+            int(i) for i in frame_indices if 0 <= int(i) < len(self.image_files)
+        }
+        if not remove_set:
+            return 0
+
+        self._push_dataset_snapshot(self._capture_dataset_snapshot(description))
+        old_cur = self._current_frame_index if self._current_frame_index >= 0 else 0
+
+        old_to_new: Dict[int, int] = {}
+        new_files: List[Path] = []
+        for old_idx, img_path in enumerate(self.image_files):
+            if old_idx in remove_set:
+                continue
+            old_to_new[old_idx] = len(new_files)
+            new_files.append(img_path)
+
+        self.image_files = new_files
+        self.frame_annotations = {
+            old_to_new[k]: v
+            for k, v in self.frame_annotations.items()
+            if k in old_to_new
+        }
+        self.split_map = {
+            old_to_new[k]: v
+            for k, v in self.split_map.items()
+            if k in old_to_new
+        }
+        self._histories = {
+            old_to_new[k]: v
+            for k, v in self._histories.items()
+            if k in old_to_new
+        }
+        self._history_indices = {
+            old_to_new[k]: v
+            for k, v in self._history_indices.items()
+            if k in old_to_new
+        }
+
+        if not self.image_files:
+            self._current_frame_index = -1
+            self.current_annotations = []
+        else:
+            new_cur = (
+                old_to_new[old_cur]
+                if old_cur in old_to_new
+                else min(old_cur, len(self.image_files) - 1)
+            )
+            self._current_frame_index = new_cur
+            self.current_annotations = [
+                self._coerce_annotation(a)
+                for a in self.frame_annotations.get(new_cur, [])
+            ]
+
+        self._selected_ids.clear()
+        self._mark_dirty()
+        self.split_changed.emit()
+        self.history_changed.emit()
+        self.current_annotations_changed.emit(self.visible_annotations)
+        self.selection_changed.emit(set())
+        return len(remove_set)
+
+    def undo_dataset_change(self) -> Optional[str]:
+        """Restore the most recent dataset-level snapshot."""
+        if not self._dataset_undo_stack:
+            return None
+        snap = self._dataset_undo_stack.pop()
+        self.image_files = list(snap.image_files)
+        self.frame_annotations = {
+            int(k): [a.clone() for a in v]
+            for k, v in snap.frame_annotations.items()
+        }
+        self.class_names = dict(snap.class_names)
+        self.split_map = dict(snap.split_map)
+        self._histories = copy.deepcopy(snap.histories)
+        self._history_indices = dict(snap.history_indices)
+        self.kpt_shape = snap.kpt_shape
+        self.kpt_names = list(snap.kpt_names) if snap.kpt_names else None
+        self._current_frame_index = snap.current_frame_index
+
+        if self.image_files and 0 <= self._current_frame_index < len(self.image_files):
+            self.current_annotations = [
+                a.clone() for a in self.frame_annotations.get(self._current_frame_index, [])
+            ]
+        else:
+            self.current_annotations = []
+
+        self._selected_ids.clear()
+        all_ids = [
+            a.id for anns in self.frame_annotations.values() for a in anns
+        ] + [a.id for a in self.current_annotations]
+        self._next_id = max(all_ids, default=0) + 1
+        self._mark_dirty()
+        self.dataset_undo_changed.emit(bool(self._dataset_undo_stack))
+        self.split_changed.emit()
+        self.history_changed.emit()
+        self.current_annotations_changed.emit(self.visible_annotations)
+        self.selection_changed.emit(set())
+        return snap.description
 
     @property
     def _history_frame(self) -> int:
@@ -752,6 +1018,8 @@ class ProjectDocument(QObject):
         self._selected_ids.clear()
         self._hidden_classes.clear()
         self.clear_history()
+        self._dataset_undo_stack.clear()
+        self.dataset_undo_changed.emit(False)
 
         all_ids = [
             ann.id

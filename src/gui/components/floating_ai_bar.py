@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import tr
 from ..styles.theme_tokens import (
     ACCENT_CINNABAR,
     BG_CARD,
@@ -114,13 +115,13 @@ class FloatingAiBar(QFrame):
 
         self.prompt_input = QLineEdit(self)
         self.prompt_input.setObjectName("aiPromptEdit")
-        self.prompt_input.setPlaceholderText("输入文本提示词: person, car")
+        self.prompt_input.setPlaceholderText(tr("ai_bar.prompt_placeholder"))
         self.prompt_input.setMinimumWidth(220)
         self.prompt_input.setFixedHeight(32)
         self.prompt_input.returnPressed.connect(self._emit_run)
         layout.addWidget(self.prompt_input, stretch=1)
 
-        self.conf_label = QLabel("置信度 0.25", self)
+        self.conf_label = QLabel(tr("ai_bar.conf_label", val=0.25), self)
         self.conf_label.setStyleSheet(
             f"background: transparent; color: {INK_SECONDARY}; font-family: {FONT_MONO}; font-size: 12px;"
         )
@@ -142,13 +143,13 @@ class FloatingAiBar(QFrame):
         layout.addWidget(sam_label)
 
         self.sam_switch = ToggleSwitch(self)
-        self.sam_switch.setToolTip("检测后联动 SAM3 生成精细多边形")
+        self.sam_switch.setToolTip(tr("ai_bar.sam_tip"))
         layout.addWidget(self.sam_switch)
 
-        self.run_btn = QPushButton("运行检测", self)
+        self.run_btn = QPushButton(tr("ai_bar.run"), self)
         self.run_btn.setProperty("role", "primary")
         self.run_btn.setFixedHeight(32)
-        self.run_btn.setMinimumWidth(84)
+        self.run_btn.setMinimumWidth(88)
         self.run_btn.setCursor(Qt.PointingHandCursor)
         self.run_btn.clicked.connect(self._emit_run)
         layout.addWidget(self.run_btn)
@@ -157,7 +158,7 @@ class FloatingAiBar(QFrame):
 
     def _on_slider_changed(self, value: int) -> None:
         conf = value / 100.0
-        self.conf_label.setText(f"置信度 {conf:.2f}")
+        self.conf_label.setText(tr("ai_bar.conf_label", val=conf))
         self.confidence_changed.emit(conf)
 
     def _emit_run(self) -> None:
@@ -172,7 +173,7 @@ class FloatingAiBar(QFrame):
     def _sync_enabled(self) -> None:
         can_run = self._has_image and not self._busy
         self.run_btn.setEnabled(can_run)
-        self.run_btn.setText("检测中..." if self._busy else "运行检测")
+        self.run_btn.setText(tr("ai_bar.running") if self._busy else tr("ai_bar.run"))
         self.prompt_input.setEnabled(self._has_image and not self._busy and not self._closed_set)
         self.conf_slider.setEnabled(self._has_image and not self._busy)
         self.sam_switch.setEnabled(self._has_image and not self._busy)
@@ -190,9 +191,15 @@ class FloatingAiBar(QFrame):
     def set_closed_set_mode(self, closed_set: bool) -> None:
         self._closed_set = bool(closed_set)
         if closed_set:
-            self.prompt_input.setPlaceholderText("当前使用自定义 YOLO（无需文本提示）")
+            self.prompt_input.setPlaceholderText(tr("ai_bar.prompt_closed_set_placeholder"))
         else:
-            self.prompt_input.setPlaceholderText("输入文本提示词: person, car")
+            self.prompt_input.setPlaceholderText(tr("ai_bar.prompt_placeholder"))
+        self._sync_enabled()
+
+    def retranslate_ui(self) -> None:
+        self.set_closed_set_mode(self._closed_set)
+        self.conf_label.setText(tr("ai_bar.conf_label", val=self.get_confidence()))
+        self.sam_switch.setToolTip(tr("ai_bar.sam_tip"))
         self._sync_enabled()
 
     def get_prompt(self) -> str:

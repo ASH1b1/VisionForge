@@ -18,6 +18,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QMessageBox, QPushButton, QWidget
 
+from ..i18n import is_chinese, tr
 from ..models.app_state import Tool
 from ..styles.theme_tokens import (
     ACCENT_CINNABAR,
@@ -125,9 +126,10 @@ class CanvasWidget(QWidget):
         self.setMinimumSize(420, 320)
 
         # Empty-state import CTA button
-        self.import_btn = QPushButton("导入影像", self)
+        self.import_btn = QPushButton(tr("canvas.import_btn"), self)
         self.import_btn.setProperty("role", "outline-cinnabar")
-        self.import_btn.setFixedSize(104, 32)
+        self.import_btn.setMinimumWidth(116)
+        self.import_btn.setFixedHeight(32)
         self.import_btn.setCursor(Qt.PointingHandCursor)
         self.import_btn.clicked.connect(self.import_requested.emit)
 
@@ -226,6 +228,15 @@ class CanvasWidget(QWidget):
         scale_x = avail_w / max(1, self._image.width())
         scale_y = avail_h / max(1, self._image.height())
         self.set_zoom(min(scale_x, scale_y, 1.0))
+
+    def retranslate_ui(self) -> None:
+        self.import_btn.setText(tr("canvas.import_btn"))
+        self.import_btn.adjustSize()
+        self.import_btn.setMinimumWidth(116)
+        self.import_btn.setFixedHeight(32)
+        self.floating_ai_bar.retranslate_ui()
+        self._layout_overlays()
+        self.update()
 
     # ==================== Geometry & Layout ====================
 
@@ -393,23 +404,24 @@ class CanvasWidget(QWidget):
             painter.drawPixmap(logo_rect.toRect(), self._empty_logo)
 
         # Primary & secondary empty copy
-        title_font = QFont("Microsoft YaHei UI", 13)
+        ui_family = "Microsoft YaHei UI" if is_chinese() else "Segoe UI"
+        title_font = QFont(ui_family, 13)
         title_font.setWeight(QFont.DemiBold)
         painter.setFont(title_font)
         painter.setPen(QColor(INK_PRIMARY))
         painter.drawText(
             QRectF(frame.left(), cy + 6.0, frame.width(), 28.0),
             Qt.AlignCenter,
-            "拖拽图片或文件夹至此",
+            tr("canvas.empty_title"),
         )
 
-        sub_font = QFont("Microsoft YaHei UI", 9)
+        sub_font = QFont(ui_family, 9)
         painter.setFont(sub_font)
         painter.setPen(QColor(INK_SECONDARY))
         painter.drawText(
             QRectF(frame.left(), cy + 34.0, frame.width(), 22.0),
             Qt.AlignCenter,
-            "支持 JPG / PNG / .gsproj 工程文件",
+            tr("canvas.empty_subtitle"),
         )
         painter.restore()
 
@@ -985,7 +997,7 @@ class CanvasWidget(QWidget):
         if bbox[2] < 0.01 or bbox[3] < 0.01:
             return
         if self._selected_class_id is None:
-            QMessageBox.warning(self, "提示", "请先在左侧类别栏中添加类别")
+            QMessageBox.warning(self, tr("common.tip"), tr("canvas.need_class_msg"))
             return
         self.annotation_created.emit(self._selected_class_id, bbox)
         self.update()
@@ -1019,7 +1031,7 @@ class CanvasWidget(QWidget):
         vertices = list(self._polygon_vertices)
         bbox = yolo_bbox_from_polygon(vertices)
         if self._selected_class_id is None:
-            QMessageBox.warning(self, "提示", "请先在左侧类别栏中添加类别")
+            QMessageBox.warning(self, tr("common.tip"), tr("canvas.need_class_msg"))
             self._cancel_polygon()
             return
         self.polygon_created.emit(self._selected_class_id, bbox, vertices)

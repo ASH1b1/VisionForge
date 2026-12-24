@@ -17,10 +17,16 @@ UNMATCHED_CREATE = "create"
 UNMATCHED_SKIP = "skip"
 
 ONNX_RUNTIME_MISSING_MESSAGE = (
-    "未安装 onnxruntime，无法加载 YOLO ONNX。"
-    "请在 conda 环境 visionforge 中执行：pip install onnxruntime"
-    "（NVIDIA GPU 可用：pip install onnxruntime-gpu）"
+    "onnxruntime is not installed; cannot load YOLO ONNX. "
+    "Run in conda env visionforge: pip install onnxruntime "
+    "(for NVIDIA GPU: pip install onnxruntime-gpu)"
 )
+
+
+def get_onnx_runtime_missing_message() -> str:
+    from ..i18n import tr
+
+    return tr("model.onnx_runtime_missing")
 
 
 class DetectorHandle(Protocol):

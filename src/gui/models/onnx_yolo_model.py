@@ -12,6 +12,7 @@ import cv2
 import numpy as np
 from PySide6.QtCore import QObject, Signal
 
+from ..i18n import tr
 from .detector_protocol import ONNX_RUNTIME_MISSING_MESSAGE, names_to_class_list
 from .grounding_dino_model import DetectionResult
 from .onnx_yolo_decode import (
@@ -156,7 +157,7 @@ class OnnxYoloModel(QObject):
         threading.Thread(target=_load, daemon=True).start()
 
     def load_sync(self, expected_load_id: int | None = None) -> bool:
-        self.loading_progress.emit("正在加载 YOLO ONNX…")
+        self.loading_progress.emit(tr("model.progress_load_yolo"))
         try:
             import onnxruntime as ort
         except ImportError:

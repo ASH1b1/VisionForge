@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import tr
 from ..styles.theme_tokens import INK_PRIMARY, INK_SECONDARY
 from .dialog_chrome import (
     apply_dialog_chrome,
@@ -25,53 +26,54 @@ from .dialog_chrome import (
 class ShortcutsDialog(QDialog):
     """Editorial keyboard shortcuts dialog grouped by workflow."""
 
-    GROUPS = (
-        (
-            "文件与工程",
-            (
-                ("Ctrl+O", "打开视频"),
-                ("Ctrl+Shift+O", "打开图片目录"),
-                ("Ctrl+Shift+P", "打开工程 (.gsproj)"),
-                ("Ctrl+S", "保存工程"),
-                ("Ctrl+E", "导出 YOLO 数据集"),
-            ),
-        ),
-        (
-            "帧导航与播放",
-            (
-                ("← / →", "上一帧 / 下一帧"),
-                ("Shift+← / →", "快退 / 快进 10 帧"),
-                ("Space", "播放 / 暂停"),
-                ("Home / End", "首帧 / 末帧"),
-            ),
-        ),
-        (
-            "标注工具",
-            (
-                ("V / R / P", "选择 / 矩形 / 多边形"),
-                ("A", "SAM 点选分割"),
-                ("E", "删除标注工具"),
-                ("Enter / Return", "确认 SAM 分割 / 闭合多边形"),
-                ("Esc", "取消当前绘制 / 取消选中"),
-            ),
-        ),
-        (
-            "编辑与视图",
-            (
-                ("Ctrl+Z / Ctrl+Y", "撤销 / 重做"),
-                ("Delete / Backspace", "删除选中 / 撤销点"),
-                ("Ctrl+A / Ctrl+D", "全选 / 取消选中"),
-                ("Ctrl+B / Ctrl+Shift+B", "切换左 / 右侧栏"),
-                ("Ctrl+0 / ± / F11", "重置缩放 / 缩放 / 全屏"),
-            ),
-        ),
-    )
-
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
-        self.setWindowTitle("键盘快捷键")
+        self.setWindowTitle(tr("dialog.shortcuts.title"))
         apply_dialog_chrome(self, min_width=640)
         self._setup_ui()
+
+    def _build_groups(self):
+        return (
+            (
+                tr("dialog.shortcuts.g_file"),
+                (
+                    ("Ctrl+O", tr("dialog.shortcuts.open_video")),
+                    ("Ctrl+Shift+O", tr("dialog.shortcuts.open_images")),
+                    ("Ctrl+Shift+P", tr("dialog.shortcuts.open_project")),
+                    ("Ctrl+S", tr("dialog.shortcuts.save_project")),
+                    ("Ctrl+E", tr("dialog.shortcuts.export_yolo")),
+                ),
+            ),
+            (
+                tr("dialog.shortcuts.g_nav"),
+                (
+                    ("← / →", tr("dialog.shortcuts.prev_next")),
+                    ("Shift+← / →", tr("dialog.shortcuts.skip_10")),
+                    ("Space", tr("dialog.shortcuts.play_pause")),
+                    ("Home / End", tr("dialog.shortcuts.first_last")),
+                ),
+            ),
+            (
+                tr("dialog.shortcuts.g_tools"),
+                (
+                    ("V / R / P", tr("dialog.shortcuts.v_r_p")),
+                    ("A", tr("dialog.shortcuts.sam_click")),
+                    ("E", tr("dialog.shortcuts.eraser")),
+                    ("Enter / Return", tr("dialog.shortcuts.enter")),
+                    ("Esc", tr("dialog.shortcuts.esc")),
+                ),
+            ),
+            (
+                tr("dialog.shortcuts.g_edit"),
+                (
+                    ("Ctrl+Z / Ctrl+Y", tr("dialog.shortcuts.undo_redo")),
+                    ("Delete / Backspace", tr("dialog.shortcuts.del_bs")),
+                    ("Ctrl+A / Ctrl+D", tr("dialog.shortcuts.sel_desel")),
+                    ("Ctrl+B / Ctrl+Shift+B", tr("dialog.shortcuts.toggle_panels")),
+                    ("Ctrl+0 / ± / F11", tr("dialog.shortcuts.zoom_fs")),
+                ),
+            ),
+        )
 
     def _setup_ui(self) -> None:
         layout = QVBoxLayout(self)
@@ -79,13 +81,17 @@ class ShortcutsDialog(QDialog):
         layout.setSpacing(14)
 
         layout.addWidget(
-            make_dialog_header("键盘快捷键", "高效标注、SAM3 交互与帧导航常用按键一览", self)
+            make_dialog_header(
+                tr("dialog.shortcuts.title"),
+                tr("dialog.shortcuts.subtitle"),
+                self,
+            )
         )
 
         grid = QGridLayout()
         grid.setSpacing(12)
 
-        for idx, (group_title, rows) in enumerate(self.GROUPS):
+        for idx, (group_title, rows) in enumerate(self._build_groups()):
             card = make_card_frame(self)
             c_layout = QVBoxLayout(card)
             c_layout.setContentsMargins(14, 12, 14, 12)
@@ -113,7 +119,7 @@ class ShortcutsDialog(QDialog):
 
         btn_row = QHBoxLayout()
         btn_row.addStretch(1)
-        close_btn = QPushButton("关闭", self)
+        close_btn = QPushButton(tr("common.close"), self)
         set_button_role(close_btn, "primary")
         close_btn.setFixedWidth(88)
         close_btn.clicked.connect(self.accept)

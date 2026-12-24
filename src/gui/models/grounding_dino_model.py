@@ -30,6 +30,7 @@ import numpy as np
 import cv2
 from PIL import Image as PILImage
 from PySide6.QtCore import QObject, Signal
+from ..i18n import tr
 from dataclasses import dataclass
 
 # torch 和 transformers 延迟导入（加速启动）
@@ -110,7 +111,7 @@ class GroundingDINOModel(QObject):
                 # 延迟导入 torch + transformers (加速启动)
                 torch = _lazy_import_torch()
 
-                self.loading_progress.emit("检测设备...")
+                self.loading_progress.emit(tr("model.progress_detect_device"))
                 # Device detection outside lock (slow operation)
                 device = torch.device(
                     "cuda" if torch.cuda.is_available() else "cpu"
@@ -121,7 +122,7 @@ class GroundingDINOModel(QObject):
                         return
                     self.device = device
 
-                self.loading_progress.emit(f"使用设备: {self.device}")
+                self.loading_progress.emit(tr("model.progress_use_device", device=self.device))
 
                 # 延迟导入 transformers
                 AutoProcessor, AutoModelForZeroShotObjectDetection = _lazy_import_transformers()
@@ -130,7 +131,7 @@ class GroundingDINOModel(QObject):
                 # _SNAPSHOT_PATH 已包含完整的模型文件路径
                 model_load_path = _SNAPSHOT_PATH if os.path.exists(_SNAPSHOT_PATH) else self.model_path
 
-                self.loading_progress.emit("加载处理器...")
+                self.loading_progress.emit(tr("model.progress_load_processor"))
                 processor = AutoProcessor.from_pretrained(model_load_path)
 
                 with self._lock:
@@ -138,7 +139,7 @@ class GroundingDINOModel(QObject):
                         processor = None
                         return
 
-                self.loading_progress.emit("加载模型...")
+                self.loading_progress.emit(tr("model.progress_load_model"))
                 model = None
                 amp_dtype = None
                 if device.type == "cuda":
@@ -191,7 +192,7 @@ class GroundingDINOModel(QObject):
                     return
 
                 self.loading_finished.emit(True)
-                self.loading_progress.emit("模型加载完成")
+                self.loading_progress.emit(tr("model.progress_gdino_done"))
                 logger.info("GroundingDINO model loaded successfully")
                 try:
                     self.warmup()
@@ -222,7 +223,7 @@ class GroundingDINOModel(QObject):
                     self.processor = None
 
                 self.loading_finished.emit(False)
-                self.loading_progress.emit(f"加载失败: {str(e)}")
+                self.loading_progress.emit(tr("model.progress_load_failed", msg=str(e)))
 
         thread = threading.Thread(target=_load, daemon=True)
         thread.start()

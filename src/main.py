@@ -53,6 +53,9 @@ def main():
     app.setApplicationVersion(cfg.app_version)
     app.setOrganizationName(cfg.organization)
 
+    from src.gui.i18n import load_saved_language, tr
+    load_saved_language()
+
     # 设置程序 logo（优先多尺寸 .ico，回退应用 PNG / 根目录 logo.png）
     for relpath in (cfg.icon_relpath, cfg.app_icon_relpath, cfg.logo_filename):
         candidate = project_root / relpath
@@ -68,7 +71,7 @@ def main():
     except Exception as e:
         if is_openmp_duplicate_error(str(e)):
             from PySide6.QtWidgets import QMessageBox
-            QMessageBox.critical(None, "启动失败", openmp_user_message())
+            QMessageBox.critical(None, tr("app.startup_failed"), openmp_user_message())
         raise
 
 

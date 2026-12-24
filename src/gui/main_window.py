@@ -10,7 +10,7 @@ from typing import Optional
 import cv2
 import numpy as np
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QAction, QIcon, QImage, QKeySequence
+from PySide6.QtGui import QAction, QActionGroup, QIcon, QImage, QKeySequence
 from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
@@ -39,6 +39,7 @@ from .components.canvas_widget import CanvasWidget, Tool
 from .components.detect_panel import DetectPanel
 from .components.explorer_panel import ExplorerPanel
 from .components.inspector_panel import InspectorPanel
+from .components.model_load_progress import ModelLoadBanner
 from .components.nav_rail import NavRail
 from .components.playback_bar import PlaybackBar
 from .components.top_bar import TopBar
@@ -46,10 +47,18 @@ from .controllers.annotation_controller import AnnotationController
 from .controllers.detect_controller import DetectController
 from .controllers.export_controller import ExportController
 from .controllers.file_controller import FileController
-from .controllers.model_controller import ModelController
+from .controllers.model_controller import ModelController, get_inference_busy_message
 from .controllers.playback_controller import PlaybackController
 from .controllers.quick_detect_runner import QuickDetectWorker
 from .controllers.sam_click_controller import SamClickController
+from .i18n import (
+    LANG_EN,
+    LANG_ZH,
+    get_language,
+    language_notifier,
+    set_language,
+    tr,
+)
 from .dialogs.about_dialog import AboutDialog
 from .dialogs.auto_annotate_dialog import AutoAnnotateDialog
 from .dialogs.detect_dialog import DetectDialog
@@ -173,6 +182,10 @@ class MainWindow(QMainWindow):
         self._model_load_progress = self.top_bar.model_progress
         root_layout.addWidget(self.top_bar)
 
+        # Prominent model weight loading banner (shown beneath TopBar while loading)
+        self.model_load_banner = ModelLoadBanner(central)
+        root_layout.addWidget(self.model_load_banner)
+
         # Main workspace row: NavRail + 3-pane Splitter
         body_wrap = QWidget(central)
         body_layout = QHBoxLayout(body_wrap)
@@ -232,105 +245,135 @@ class MainWindow(QMainWindow):
         """构建 5 组导航轨弹出菜单 + 顶栏导出菜单。"""
         # Hide legacy menu bar visually
         self.menuBar().setVisible(False)
+        self._translatable_items: list[tuple[object, str]] = []
+
+        def _reg(obj, key: str):
+            self._translatable_items.append((obj, key))
+            return obj
+
+        def _menu(key: str, parent=None) -> QMenu:
+            m = QMenu(tr(key), parent)
+            return _reg(m, key)
+
+        def _act(menu: QMenu, key: str, slot, shortcut=None) -> QAction:
+            if shortcut is not None:
+                a = menu.addAction(tr(key), slot, shortcut)
+            else:
+                a = menu.addAction(tr(key), slot)
+            return _reg(a, key)
 
         # ---- Export submenu (shared by File menu and TopBar Export button) ----
-        export_menu = QMenu("导出", self)
+        export_menu = _menu("menu.export", self)
         export_menu.setToolTipsVisible(True)
 
-        voc_menu = QMenu("导出 LabelImg/VOC XML", export_menu)
-        voc_menu.addAction("当前帧", lambda: self._export_current_frame("voc"))
-        voc_menu.addAction("批量导出", lambda: self._export_batch("voc"))
+        voc_menu = _menu("menu.export_voc", export_menu)
+        _act(voc_menu, "menu.current_frame", lambda: self._export_current_frame("voc"))
+        _act(voc_menu, "menu.batch_export", lambda: self._export_batch("voc"))
         export_menu.addMenu(voc_menu)
 
-        coco_menu = QMenu("导出 COCO 数据集", export_menu)
-        coco_menu.addAction("当前帧", lambda: self._export_current_frame("coco"))
-        coco_menu.addAction("批量导出", lambda: self._export_batch("coco"))
+        coco_menu = _menu("menu.export_coco", export_menu)
+        _act(coco_menu, "menu.current_frame", lambda: self._export_current_frame("coco"))
+        _act(coco_menu, "menu.batch_export", lambda: self._export_batch("coco"))
         export_menu.addMenu(coco_menu)
 
         export_menu.addSeparator()
 
-        mask_menu = QMenu("导出 Mask 图像", export_menu)
-        mask_menu.addAction("当前帧", self._export_mask_current)
-        mask_menu.addAction("批量导出", self._export_mask_batch)
+        mask_menu = _menu("menu.export_mask", export_menu)
+        _act(mask_menu, "menu.current_frame", self._export_mask_current)
+        _act(mask_menu, "menu.batch_export", self._export_mask_batch)
         export_menu.addMenu(mask_menu)
 
-        yolo_menu = QMenu("导出 YOLO 数据集", export_menu)
-        yolo_menu.addAction("检测格式 (bbox)", self._export_yolo_dataset)
-        yolo_menu.addAction("分割格式 (polygon)", self._export_yolo_seg_dataset)
-        yolo_menu.addAction("姿态格式 (pose)", lambda: self._export_yolo_task("yolo_pose", "YOLO 姿态"))
-        yolo_menu.addAction("旋转框格式 (OBB)", lambda: self._export_yolo_task("yolo_obb", "YOLO OBB"))
+        yolo_menu = _menu("menu.export_yolo", export_menu)
+        _act(yolo_menu, "menu.yolo_detect", self._export_yolo_dataset)
+        _act(yolo_menu, "menu.yolo_seg", self._export_yolo_seg_dataset)
+        _act(yolo_menu, "menu.yolo_pose", lambda: self._export_yolo_task("yolo_pose", "export.yolo_task_pose"))
+        _act(yolo_menu, "menu.yolo_obb", lambda: self._export_yolo_task("yolo_obb", "export.yolo_task_obb"))
         export_menu.addMenu(yolo_menu)
 
         self._export_menu = export_menu
         self.top_bar.set_export_menu(export_menu)
 
         # ---- File Menu ----
-        file_menu = QMenu("文件", self)
-        file_menu.addAction("打开视频...", self._open_video, QKeySequence.Open)
-        file_menu.addAction("打开图片目录...", self._open_images, QKeySequence("Ctrl+Shift+O"))
+        file_menu = _menu("menu.file", self)
+        _act(file_menu, "menu.open_video", self._open_video, QKeySequence.Open)
+        _act(file_menu, "menu.open_images", self._open_images, QKeySequence("Ctrl+Shift+O"))
         file_menu.addSeparator()
-        file_menu.addAction("保存", self._save, QKeySequence.Save)
-        file_menu.addAction("打开项目...", self._open_project, QKeySequence("Ctrl+Shift+P"))
+        _act(file_menu, "menu.save", self._save, QKeySequence.Save)
+        _act(file_menu, "menu.open_project", self._open_project, QKeySequence("Ctrl+Shift+P"))
         file_menu.addSeparator()
         file_menu.addMenu(export_menu)
 
-        import_menu = QMenu("导入已标注数据集", file_menu)
-        import_menu.addAction("导入 YOLO 数据集", self._import_yolo_dataset)
-        import_menu.addAction("导入 VOC 数据集", self._import_voc_dataset)
-        import_menu.addAction("导入 COCO 数据集", self._import_coco_dataset)
+        import_menu = _menu("menu.import_dataset", file_menu)
+        _act(import_menu, "menu.import_yolo", self._import_yolo_dataset)
+        _act(import_menu, "menu.import_voc", self._import_voc_dataset)
+        _act(import_menu, "menu.import_coco", self._import_coco_dataset)
         file_menu.addMenu(import_menu)
 
         file_menu.addSeparator()
-        file_menu.addAction("导出日志...", self._export_logs)
+        _act(file_menu, "menu.export_logs", self._export_logs)
         file_menu.addSeparator()
-        file_menu.addAction("退出", self.close, QKeySequence.Quit)
+        _act(file_menu, "menu.exit", self.close, QKeySequence.Quit)
 
         # ---- Edit Menu ----
-        edit_menu = QMenu("编辑", self)
-        undo_act = edit_menu.addAction("撤销", self._undo, QKeySequence.Undo)
-        redo_act = edit_menu.addAction("重做", self._redo, QKeySequence.Redo)
+        edit_menu = _menu("menu.edit", self)
+        undo_act = _act(edit_menu, "menu.undo", self._undo, QKeySequence.Undo)
+        redo_act = _act(edit_menu, "menu.redo", self._redo, QKeySequence.Redo)
         # Register on MainWindow so Ctrl+Z/Ctrl+Y work without a visible QMenuBar
         self.addAction(undo_act)
         self.addAction(redo_act)
         edit_menu.addSeparator()
-        edit_menu.addAction("删除选中", self._delete_selected, QKeySequence.Delete)
-        edit_menu.addAction("替换类别标签...", self._replace_class_labels)
+        _act(edit_menu, "menu.delete_selected", self._delete_selected, QKeySequence.Delete)
+        _act(edit_menu, "menu.replace_class", self._replace_class_labels)
         edit_menu.addSeparator()
-        edit_menu.addAction("图片缩放...", self._open_image_resize)
-        edit_menu.addAction("图片切分...", self._open_image_split)
+        _act(edit_menu, "menu.image_resize", self._open_image_resize)
+        _act(edit_menu, "menu.image_split", self._open_image_split)
 
         # ---- View Menu ----
-        view_menu = QMenu("视图", self)
-        view_menu.addAction("切换资源管理器", self._toggle_explorer, QKeySequence("Ctrl+B"))
-        view_menu.addAction("切换检查器", self._toggle_inspector, QKeySequence("Ctrl+Shift+B"))
-        view_menu.addAction("适配画布视图", self.canvas.fit_to_viewport)
+        view_menu = _menu("menu.view", self)
+        _act(view_menu, "menu.toggle_explorer", self._toggle_explorer, QKeySequence("Ctrl+B"))
+        _act(view_menu, "menu.toggle_inspector", self._toggle_inspector, QKeySequence("Ctrl+Shift+B"))
+        _act(view_menu, "menu.fit_canvas", self.canvas.fit_to_viewport)
         view_menu.addSeparator()
-        view_menu.addAction("全屏", self._toggle_fullscreen, QKeySequence.FullScreen)
+
+        lang_menu = _menu("menu.language", view_menu)
+        self._lang_action_group = QActionGroup(self)
+        self._lang_action_group.setExclusive(True)
+        self._lang_en_action = _act(lang_menu, "menu.lang_en", lambda: self._on_language_requested(LANG_EN))
+        self._lang_en_action.setCheckable(True)
+        self._lang_zh_action = _act(lang_menu, "menu.lang_zh", lambda: self._on_language_requested(LANG_ZH))
+        self._lang_zh_action.setCheckable(True)
+        self._lang_action_group.addAction(self._lang_en_action)
+        self._lang_action_group.addAction(self._lang_zh_action)
+        view_menu.addMenu(lang_menu)
+        self._sync_language_actions(get_language())
+
+        view_menu.addSeparator()
+        _act(view_menu, "menu.fullscreen", self._toggle_fullscreen, QKeySequence.FullScreen)
 
         # ---- Model Menu ----
-        model_menu = QMenu("模型", self)
-        model_menu.addAction("自动标注...", self._auto_annotate)
+        model_menu = _menu("menu.model", self)
+        _act(model_menu, "menu.auto_annotate", self._auto_annotate)
         if self._product.feature_detect_mode:
-            model_menu.addAction("Detect 当前帧...", self._run_detect)
-        model_menu.addAction("处理视频...", self._process_video)
-        model_menu.addAction("对当前图补分割", self._refine_segmentation_current)
-        model_menu.addAction("批量补分割...", self._refine_segmentation_batch)
+            _act(model_menu, "menu.detect_current", self._run_detect)
+        _act(model_menu, "menu.process_video", self._process_video)
+        _act(model_menu, "menu.refine_current", self._refine_segmentation_current)
+        _act(model_menu, "menu.refine_batch", self._refine_segmentation_batch)
         model_menu.addSeparator()
-        model_menu.addAction("加载 GroundingDINO", self._load_grounding_model)
-        model_menu.addAction("卸载 GroundingDINO", self._unload_grounding_model)
+        self._act_load_gdino = _act(model_menu, "menu.load_gdino", self._load_grounding_model)
+        self._act_unload_gdino = _act(model_menu, "menu.unload_gdino", self._unload_grounding_model)
         model_menu.addSeparator()
-        model_menu.addAction("加载 SAM3", self._load_sam_model)
-        model_menu.addAction("卸载 SAM3", self._unload_sam_model)
+        self._act_load_sam3 = _act(model_menu, "menu.load_sam3", self._load_sam_model)
+        self._act_unload_sam3 = _act(model_menu, "menu.unload_sam3", self._unload_sam_model)
         model_menu.addSeparator()
-        model_menu.addAction("加载自定义 YOLO...", self._load_onnx_yolo_model)
-        model_menu.addAction("卸载自定义 YOLO", self._unload_onnx_yolo_model)
+        self._act_load_yolo = _act(model_menu, "menu.load_yolo", self._load_onnx_yolo_model)
+        self._act_unload_yolo = _act(model_menu, "menu.unload_yolo", self._unload_onnx_yolo_model)
         model_menu.addSeparator()
-        model_menu.addAction("查看模型状态", self._show_model_status)
+        _act(model_menu, "menu.model_status", self._show_model_status)
 
         # ---- Help Menu ----
-        help_menu = QMenu("帮助", self)
-        help_menu.addAction("快捷键", self._show_shortcuts, QKeySequence("Ctrl+?"))
-        help_menu.addAction("关于", self._show_about)
+        help_menu = _menu("menu.help", self)
+        _act(help_menu, "menu.shortcuts", self._show_shortcuts, QKeySequence("Ctrl+?"))
+        _act(help_menu, "menu.about", self._show_about)
 
         self.nav_rail.set_menu("file", file_menu)
         self.nav_rail.set_menu("edit", edit_menu)
@@ -338,13 +381,50 @@ class MainWindow(QMainWindow):
         self.nav_rail.set_menu("model", model_menu)
         self.nav_rail.set_menu("help", help_menu)
 
-        self._sam_commit_action = QAction("确认分割", self)
-        self._sam_commit_action.setToolTip("将当前 SAM 预览写入工程 (Enter)")
+        self._sam_commit_action = QAction(tr("action.sam_commit"), self)
+        self._sam_commit_action.setToolTip(tr("action.sam_commit_tip"))
         self._sam_commit_action.setEnabled(False)
 
     def _setup_status_bar(self) -> None:
         self.statusBar().hide()
-        self._show_status("就绪", 2500)
+        self._show_status(tr("common.ready"), 2500)
+
+    def _sync_language_actions(self, lang: str) -> None:
+        if hasattr(self, "_lang_en_action"):
+            self._lang_en_action.setChecked(lang == LANG_EN)
+        if hasattr(self, "_lang_zh_action"):
+            self._lang_zh_action.setChecked(lang == LANG_ZH)
+
+    def _on_language_requested(self, lang: str) -> None:
+        set_language(lang, persist=True)
+
+    def _on_language_changed(self, lang: str) -> None:
+        self.retranslate_ui()
+        self._sync_language_actions(lang)
+        self.top_bar.set_language(lang)
+        self._show_status(tr("status.lang_switched"), 2500)
+
+    def retranslate_ui(self) -> None:
+        for obj, key in getattr(self, "_translatable_items", []):
+            if isinstance(obj, QMenu):
+                obj.setTitle(tr(key))
+            else:
+                obj.setText(tr(key))
+        self._sam_commit_action.setText(tr("action.sam_commit"))
+        self._sam_commit_action.setToolTip(tr("action.sam_commit_tip"))
+        self.top_bar.retranslate_ui()
+        self.model_load_banner.retranslate_ui()
+        self.nav_rail.retranslate_ui()
+        self.explorer.retranslate_ui()
+        self.inspector.retranslate_ui()
+        self.detect_panel.retranslate_ui()
+        self.playback_bar.retranslate_ui()
+        self.canvas.retranslate_ui()
+        self._sync_model_action_states()
+        self._refresh_model_summary()
+        self._refresh_top_bar_counts()
+        self._update_inspector()
+        self._on_project_dirty_changed(self.project.is_modified)
 
     def _show_status(self, message: str, timeout_ms: int = 3000) -> None:
         self.playback_bar.show_status(message, timeout_ms)
@@ -383,6 +463,8 @@ class MainWindow(QMainWindow):
         self.top_bar.mode_changed.connect(
             lambda m: self._set_app_mode(AppMode.DETECT if m == "detect" else AppMode.ANNOTATE)
         )
+        self.top_bar.language_changed.connect(self._on_language_requested)
+        language_notifier().language_changed.connect(self._on_language_changed)
 
         # PlaybackBar
         self.playback_bar.first_requested.connect(self._first_frame)
@@ -433,6 +515,9 @@ class MainWindow(QMainWindow):
         self.explorer.class_added.connect(self._on_class_added)
         self.explorer.class_renamed.connect(self._on_class_renamed)
         self.explorer.class_deleted.connect(self._on_class_deleted)
+        self.explorer.dataset_add_requested.connect(self._on_explorer_add_dataset)
+        self.explorer.dataset_delete_requested.connect(self._on_explorer_delete_images)
+        self.explorer.dataset_undo_requested.connect(self._on_explorer_undo_dataset)
 
         # Inspector
         self.inspector.tool_selected.connect(self._on_tool_selected)
@@ -461,7 +546,16 @@ class MainWindow(QMainWindow):
         self.project.dirty_changed.connect(self._on_project_dirty_changed)
         self.project.current_annotations_changed.connect(self._on_annotations_changed)
         self.project.history_changed.connect(self._on_history_changed)
+        self.project.dataset_undo_changed.connect(self.explorer.set_dataset_undo_enabled)
         self.project.selection_changed.connect(self.canvas.set_selected_ids)
+
+        # ModelController live loading state
+        self.model_ctrl.loading_state_changed.connect(self._on_ctrl_loading_state_changed)
+        self.model_ctrl.loading_progress_changed.connect(self._on_ctrl_loading_progress_changed)
+        self.model_ctrl.model_status_changed.connect(self._on_ctrl_model_status_changed)
+        for key in self.model_ctrl.get_loading_models():
+            self.model_load_banner.start_loading(key)
+        self._sync_model_action_states()
 
         # Detect mode
         self.detect_panel.run_detect_requested.connect(self._run_detect)
@@ -507,37 +601,120 @@ class MainWindow(QMainWindow):
 
     def _on_model_loading(self, message: str) -> None:
         self._show_model_load_progress()
-        if "使用设备:" in message:
-            device = message.split("使用设备:")[-1].strip()
-            self._device = device.upper()
-            self.top_bar.set_device(device)
-        self._show_status(f"正在加载模型: {message}", 0)
+        for token in ("Device:", "使用设备:"):
+            if token in message:
+                device = message.split(token)[-1].strip()
+                self._device = device.upper()
+                self.top_bar.set_device(device)
+                break
+        self._show_status(tr("status.model_loading", message=message), 0)
 
     def _on_model_loaded(self, success: bool) -> None:
         self._hide_model_load_progress()
+        self._sync_model_action_states()
         self._refresh_model_summary()
         if success:
-            self._show_status("模型加载成功", 3000)
+            self._show_status(tr("status.model_loaded"), 3000)
         else:
-            self._show_status("模型加载失败", 5000)
+            self._show_status(tr("status.model_load_failed"), 5000)
+
+    def _on_ctrl_loading_state_changed(self, model_key: str, is_loading: bool) -> None:
+        if is_loading:
+            self.model_load_banner.start_loading(model_key)
+        else:
+            self.model_load_banner.finish_loading(model_key)
+        self._sync_model_action_states()
+        self._refresh_model_summary()
+
+    def _on_ctrl_loading_progress_changed(self, model_key: str, message: str) -> None:
+        self.model_load_banner.update_message(model_key, message)
+        for token in ("Device:", "使用设备:"):
+            if token in message:
+                device = message.split(token)[-1].strip()
+                self._device = device.upper()
+                self.top_bar.set_device(device)
+                break
+        self._show_status(tr("status.model_loading", message=message), 0)
+
+    def _on_ctrl_model_status_changed(self) -> None:
+        self._sync_model_action_states()
+        self._refresh_model_summary()
+
+    def _sync_model_action_states(self) -> None:
+        if not hasattr(self, "model_ctrl") or not hasattr(self, "_act_load_sam3"):
+            return
+        sam_loading = self.model_ctrl.is_sam3_loading()
+        sam_loaded = self.model_ctrl.is_sam3_loaded()
+        gdino_loading = self.model_ctrl.is_grounding_loading()
+        gdino_loaded = self.model_ctrl.is_grounding_loaded()
+        yolo_loading = self.model_ctrl.is_onnx_yolo_loading()
+        yolo_loaded = self.model_ctrl.is_onnx_yolo_loaded()
+        det_loading = gdino_loading or yolo_loading
+
+        if sam_loading:
+            self._act_load_sam3.setEnabled(False)
+            self._act_load_sam3.setText(tr("menu.loading_sam3"))
+            self._act_unload_sam3.setEnabled(False)
+        elif sam_loaded:
+            self._act_load_sam3.setEnabled(False)
+            self._act_load_sam3.setText(tr("menu.loaded_sam3"))
+            self._act_unload_sam3.setEnabled(True)
+        else:
+            self._act_load_sam3.setEnabled(True)
+            self._act_load_sam3.setText(tr("menu.load_sam3"))
+            self._act_unload_sam3.setEnabled(False)
+
+        if gdino_loading:
+            self._act_load_gdino.setEnabled(False)
+            self._act_load_gdino.setText(tr("menu.loading_gdino"))
+            self._act_unload_gdino.setEnabled(False)
+        elif gdino_loaded:
+            self._act_load_gdino.setEnabled(False)
+            self._act_load_gdino.setText(tr("menu.loaded_gdino"))
+            self._act_unload_gdino.setEnabled(not det_loading)
+        else:
+            self._act_load_gdino.setEnabled(not det_loading)
+            self._act_load_gdino.setText(tr("menu.load_gdino"))
+            self._act_unload_gdino.setEnabled(False)
+
+        if yolo_loading:
+            self._act_load_yolo.setEnabled(False)
+            self._act_load_yolo.setText(tr("menu.loading_yolo"))
+            self._act_unload_yolo.setEnabled(False)
+        else:
+            self._act_load_yolo.setEnabled(not det_loading)
+            self._act_load_yolo.setText(tr("menu.load_yolo"))
+            self._act_unload_yolo.setEnabled(yolo_loaded and not det_loading)
 
     def _refresh_model_summary(self) -> None:
         if not hasattr(self, "model_ctrl"):
             return
         status = self.model_ctrl.get_model_status()
         active = self.model_ctrl.get_active_detector()
-        if active == "onnx_yolo" or status.get("onnx_yolo"):
-            det_name = "自定义 YOLO"
+        if self.model_ctrl.is_onnx_yolo_loading():
+            det_name = tr("topbar.yolo_loading")
+            self.canvas.floating_ai_bar.set_closed_set_mode(False)
+        elif self.model_ctrl.is_grounding_loading():
+            det_name = tr("topbar.gdino_loading")
+            self.canvas.floating_ai_bar.set_closed_set_mode(False)
+        elif active == "onnx_yolo" or status.get("onnx_yolo"):
+            det_name = tr("topbar.model_custom_yolo")
             self.canvas.floating_ai_bar.set_closed_set_mode(True)
         elif status.get("grounding_dino"):
-            det_name = "GroundingDINO"
+            det_name = tr("topbar.model_grounding_dino")
             self.canvas.floating_ai_bar.set_closed_set_mode(False)
         else:
-            det_name = "未加载检测器"
+            det_name = tr("topbar.model_no_detector")
             self.canvas.floating_ai_bar.set_closed_set_mode(False)
 
-        sam_part = "SAM3 ✓" if status.get("sam3") else "SAM3"
+        if self.model_ctrl.is_sam3_loading():
+            sam_part = tr("topbar.sam3_loading")
+        elif status.get("sam3"):
+            sam_part = "SAM3 ✓"
+        else:
+            sam_part = "SAM3"
         self.top_bar.set_model_summary(f"{det_name} · {sam_part}")
+        self.top_bar.set_model_loading_active(self.model_ctrl.is_any_model_loading())
 
     # ==================== Filter & Explorer Sync ====================
 
@@ -590,13 +767,13 @@ class MainWindow(QMainWindow):
 
     def _on_empty_import_clicked(self) -> None:
         menu = QMenu(self)
-        menu.addAction("打开图片目录...", self._open_images)
-        menu.addAction("打开视频...", self._open_video)
-        menu.addAction("打开项目 (.gsproj)...", self._open_project)
+        menu.addAction(tr("menu.open_images"), self._open_images)
+        menu.addAction(tr("menu.open_video"), self._open_video)
+        menu.addAction(tr("menu.open_project_gsproj"), self._open_project)
         menu.addSeparator()
-        menu.addAction("导入 YOLO 数据集...", self._import_yolo_dataset)
-        menu.addAction("导入 VOC 数据集...", self._import_voc_dataset)
-        menu.addAction("导入 COCO 数据集...", self._import_coco_dataset)
+        menu.addAction(tr("menu.import_yolo_ellipsis"), self._import_yolo_dataset)
+        menu.addAction(tr("menu.import_voc_ellipsis"), self._import_voc_dataset)
+        menu.addAction(tr("menu.import_coco_ellipsis"), self._import_coco_dataset)
         pos = self.canvas.import_btn.mapToGlobal(self.canvas.import_btn.rect().bottomLeft())
         menu.exec(pos)
 
@@ -627,18 +804,18 @@ class MainWindow(QMainWindow):
         detector = self.model_ctrl.get_loaded_detector()
         if detector is None:
             QMessageBox.warning(
-                self, "未加载检测模型", "请先在左侧「模型」菜单中加载 GroundingDINO 或自定义 YOLO。"
+                self, tr("msg.no_detector_title"), tr("msg.no_detector_body")
             )
             return
         if self.model_ctrl.is_inference_busy:
-            from .controllers.model_controller import INFERENCE_BUSY_MESSAGE
-
-            QMessageBox.warning(self, "推理忙碌", INFERENCE_BUSY_MESSAGE)
+            QMessageBox.warning(
+                self, tr("msg.inference_busy_title"), get_inference_busy_message()
+            )
             return
 
         is_closed_set = hasattr(detector, "class_names_list")
         if not is_closed_set and not prompt.strip():
-            QMessageBox.warning(self, "提示", "请输入文本提示词（例如: person, car）。")
+            QMessageBox.warning(self, tr("common.tip"), tr("msg.prompt_required_body"))
             return
 
         sam_model = None
@@ -647,7 +824,7 @@ class MainWindow(QMainWindow):
                 sam_model = self.model_ctrl.get_sam_model()
                 self._refresh_model_summary()
             else:
-                self._show_status("SAM3 未加载，本次仅运行检测框", 4000)
+                self._show_status(tr("status.sam_not_loaded_bbox_only"), 4000)
                 use_sam3 = False
 
         self.canvas.floating_ai_bar.set_busy(True)
@@ -675,7 +852,7 @@ class MainWindow(QMainWindow):
         self.canvas.floating_ai_bar.set_busy(False)
         current_frame = self.state_manager._state.current_frame
         if current_frame != expected_frame:
-            self._show_status("检测期间已切换帧，结果已丢弃", 4000)
+            self._show_status(tr("status.frame_switched_discard"), 4000)
             return
 
         if self.detect_ctrl.state.mode is AppMode.DETECT:
@@ -693,11 +870,11 @@ class MainWindow(QMainWindow):
                 source_path=source,
             )
             self._refresh_detect_overlays()
-            self._show_status(f"Detect 预览：{len(results)} 个目标", 4000)
+            self._show_status(tr("status.detect_preview_count", count=len(results)), 4000)
             return
 
         if not results:
-            self._show_status("未检测到匹配目标", 3000)
+            self._show_status(tr("status.no_targets_detected"), 3000)
             return
 
         added, skipped = self._add_auto_annotations(results)
@@ -706,21 +883,284 @@ class MainWindow(QMainWindow):
         self._refresh_explorer_list()
         self._refresh_top_bar_counts()
         self.canvas.update()
-        msg = f"已检测并添加 {added} 个标注"
-        if skipped:
-            msg += f"，跳过 {skipped}"
+        msg = (
+            tr("status.detected_added_skipped", added=added, skipped=skipped)
+            if skipped
+            else tr("status.detected_added", added=added)
+        )
         self._show_status(msg, 4000)
 
     def _on_floating_ai_failed(self, err: str) -> None:
         self.canvas.floating_ai_bar.set_busy(False)
-        QMessageBox.critical(self, "检测失败", err)
-        self._show_status("单帧检测失败", 4000)
+        QMessageBox.critical(self, tr("msg.detect_failed_title"), err)
+        self._show_status(tr("status.single_detect_failed"), 4000)
+
+    def _on_explorer_add_dataset(self) -> None:
+        if self.project.video_capture is not None:
+            QMessageBox.information(
+                self, tr("common.tip"), tr("explorer.video_mode_unsupported")
+            )
+            return
+        menu = QMenu(self)
+        menu.addAction(tr("explorer.menu_add_images"), self._append_image_files)
+        menu.addAction(tr("explorer.menu_add_folder"), self._append_image_dir)
+        menu.addSeparator()
+        menu.addAction(tr("explorer.menu_append_yolo"), self._append_yolo_dataset)
+        menu.addAction(tr("explorer.menu_append_voc"), self._append_voc_dataset)
+        menu.addAction(tr("explorer.menu_append_coco"), self._append_coco_dataset)
+        pos = self.explorer.add_dataset_btn.mapToGlobal(
+            self.explorer.add_dataset_btn.rect().bottomLeft()
+        )
+        menu.exec(pos)
+
+    def _append_image_files(self) -> None:
+        paths, _ = QFileDialog.getOpenFileNames(
+            self,
+            tr("explorer.menu_add_images"),
+            "",
+            tr("common.images_filter"),
+        )
+        if not paths:
+            return
+        self._append_image_paths([Path(p) for p in paths])
+
+    def _append_image_dir(self) -> None:
+        dir_path = QFileDialog.getExistingDirectory(
+            self,
+            tr("file.select_image_dir"),
+            "",
+            QFileDialog.ShowDirsOnly | QFileDialog.DontResolveSymlinks,
+        )
+        if not dir_path:
+            return
+        directory = Path(dir_path)
+        files = sorted(
+            entry
+            for entry in directory.iterdir()
+            if entry.is_file() and entry.suffix.lower() in self.file_ctrl.IMAGE_EXTENSIONS
+        )
+        if not files:
+            QMessageBox.warning(
+                self,
+                tr("file.no_images_title"),
+                tr("file.no_images_body", name=directory.name),
+            )
+            return
+        self._append_image_paths(files)
+
+    def _append_image_paths(self, paths: list[Path]) -> None:
+        if not paths:
+            return
+        was_empty = not self.project.image_files
+        if not was_empty:
+            self._save_frame_annotations(self.state_manager._state.current_frame)
+            self.project._current_frame_index = self.state_manager._state.current_frame
+        added, skipped = self.project.append_images(
+            paths, description=tr("explorer.undo_desc_add_images", count=len(paths))
+        )
+        if added == 0:
+            self._show_status(tr("status.dataset_add_all_duplicates", skipped=skipped), 4000)
+            return
+        target_frame = 0 if was_empty else self.state_manager._state.current_frame
+        self._sync_ui_after_dataset_mutation(target_frame)
+        msg = (
+            tr("status.dataset_added_images_skipped", added=added, skipped=skipped)
+            if skipped
+            else tr("status.dataset_added_images", added=added)
+        )
+        self._show_status(msg, 4000)
+
+    def _append_yolo_dataset(self) -> None:
+        root_dir = QFileDialog.getExistingDirectory(self, tr("msg.select_yolo_root"), "")
+        if not root_dir:
+            return
+        root = Path(root_dir)
+        image_path = root / "images"
+        label_path = root / "labels"
+        if not image_path.is_dir() or not label_path.is_dir():
+            QMessageBox.warning(self, tr("msg.invalid_dir_title"), tr("msg.invalid_yolo_dir"))
+            return
+        task = self.file_ctrl.prompt_yolo_import_task(self)
+        if not task:
+            return
+        importer = YOLOImporter()
+        try:
+            image_files, frame_annotations, class_names, split_map, result = (
+                importer.import_dataset(image_path, label_path, task_choice=task)
+            )
+            if result.needs_task_choice:
+                QMessageBox.information(self, tr("msg.need_format_title"), tr("msg.need_format_body"))
+                task = self.file_ctrl.prompt_yolo_import_task(self, required=True)
+                if not task:
+                    return
+                image_files, frame_annotations, class_names, split_map, result = (
+                    importer.import_dataset(image_path, label_path, task_choice=task)
+                )
+            self._apply_appended_dataset(
+                image_files, frame_annotations, class_names, split_map, result
+            )
+        except Exception as e:
+            QMessageBox.critical(
+                self, tr("msg.import_failed_title"), tr("msg.import_failed_body", err=str(e))
+            )
+
+    def _append_voc_dataset(self) -> None:
+        root_dir = QFileDialog.getExistingDirectory(self, tr("msg.select_voc_root"), "")
+        if not root_dir:
+            return
+        root = Path(root_dir)
+        image_dir = root / "JPEGImages"
+        label_dir = root / "Annotations"
+        if not image_dir.is_dir() or not label_dir.is_dir():
+            QMessageBox.warning(self, tr("msg.invalid_dir_title"), tr("msg.invalid_voc_dir"))
+            return
+        importer = VOCImporter()
+        try:
+            image_files, frame_annotations, class_names, split_map, result = (
+                importer.import_dataset(image_dir, label_dir)
+            )
+            self._apply_appended_dataset(
+                image_files, frame_annotations, class_names, split_map, result
+            )
+        except Exception as e:
+            QMessageBox.critical(
+                self, tr("msg.import_failed_title"), tr("msg.import_failed_body", err=str(e))
+            )
+
+    def _append_coco_dataset(self) -> None:
+        root_dir = QFileDialog.getExistingDirectory(self, tr("msg.select_coco_root"), "")
+        if not root_dir:
+            return
+        root = Path(root_dir)
+        image_dir = root / "images"
+        label_dir = root / "annotations"
+        if not image_dir.is_dir() or not label_dir.is_dir():
+            QMessageBox.warning(self, tr("msg.invalid_dir_title"), tr("msg.invalid_coco_dir"))
+            return
+        importer = COCOImporter()
+        try:
+            image_files, frame_annotations, class_names, split_map, result = (
+                importer.import_dataset(image_dir, label_dir)
+            )
+            self._apply_appended_dataset(
+                image_files, frame_annotations, class_names, split_map, result
+            )
+        except Exception as e:
+            QMessageBox.critical(
+                self, tr("msg.import_failed_title"), tr("msg.import_failed_body", err=str(e))
+            )
+
+    def _apply_appended_dataset(
+        self, image_files, frame_annotations, class_names, split_map, result
+    ) -> None:
+        was_empty = not self.project.image_files
+        if not was_empty:
+            self._save_frame_annotations(self.state_manager._state.current_frame)
+            self.project._current_frame_index = self.state_manager._state.current_frame
+        stats = self.project.append_dataset(
+            list(image_files),
+            dict(frame_annotations),
+            dict(class_names),
+            dict(split_map),
+            kpt_shape=getattr(result, "kpt_shape", None),
+            kpt_names=getattr(result, "kpt_names", None),
+            description=tr("explorer.undo_desc_append_dataset", count=len(image_files)),
+        )
+        if stats["added_images"] == 0:
+            self._show_status(
+                tr("status.dataset_add_all_duplicates", skipped=stats["skipped_images"]), 4000
+            )
+            return
+        target_frame = 0 if was_empty else self.state_manager._state.current_frame
+        self._sync_ui_after_dataset_mutation(target_frame)
+        if stats["skipped_images"]:
+            msg = tr(
+                "status.dataset_appended_summary_skipped",
+                images=stats["added_images"],
+                anns=stats["added_annotations"],
+                classes=stats["added_classes"],
+                skipped=stats["skipped_images"],
+            )
+        else:
+            msg = tr(
+                "status.dataset_appended_summary",
+                images=stats["added_images"],
+                anns=stats["added_annotations"],
+                classes=stats["added_classes"],
+            )
+        self._show_status(msg, 4000)
+
+    def _on_explorer_delete_images(self, frame_indices: list[int]) -> None:
+        if not frame_indices or self.project.video_capture is not None:
+            return
+        self._save_frame_annotations(self.state_manager._state.current_frame)
+        self.project._current_frame_index = self.state_manager._state.current_frame
+        removed = self.project.remove_images(
+            frame_indices,
+            description=tr("explorer.undo_desc_delete", count=len(frame_indices)),
+        )
+        if removed > 0:
+            self._sync_ui_after_dataset_mutation(self.project._current_frame_index)
+            self._show_status(tr("status.dataset_deleted", count=removed), 4000)
+
+    def _on_explorer_undo_dataset(self) -> None:
+        desc = self.project.undo_dataset_change()
+        if desc is None:
+            return
+        self._sync_ui_after_dataset_mutation(self.project._current_frame_index)
+        self._show_status(tr("status.dataset_undone", action=desc), 4000)
+
+    def _sync_ui_after_dataset_mutation(self, target_frame: Optional[int] = None) -> None:
+        self.explorer.set_classes(self.project.class_names)
+        self.inspector.set_class_names(self.project.class_names)
+        if self.project.class_names:
+            cur_cid = self.state_manager.state.selected_class_id
+            if cur_cid not in self.project.class_names:
+                first_cid = min(self.project.class_names.keys())
+                self.explorer.set_selected_class(first_cid)
+                self._on_class_selected(first_cid)
+        else:
+            self.explorer.set_selected_class(None)
+            self.state_manager._state.selected_class_id = None
+            self.canvas.set_selected_class_id(None)
+
+        self.sam_click_ctrl.discard_session()
+
+        if not self.project.image_files:
+            self.state_manager._state.total_frames = 0
+            self.state_manager._state.current_frame = 0
+            self.state_manager._state.current_file = None
+            self._current_image_path = None
+            self._previous_frame = 0
+            self.canvas.set_image(None)
+            self.inspector.clear()
+            self._update_split_stats_display()
+            self._update_frame_label()
+            self._refresh_explorer_list()
+            self._refresh_top_bar_counts()
+            self._refresh_detect_overlays()
+            return
+
+        total = len(self.project.image_files)
+        frame = self.project._current_frame_index if target_frame is None else target_frame
+        frame = max(0, min(int(frame), total - 1))
+        self.state_manager._state.total_frames = total
+        self.state_manager._state.current_file = self.project.image_files[0].parent
+        self.state_manager._state.current_frame = frame
+        self._previous_frame = frame
+        self.project._current_frame_index = frame
+        self._update_frame_label()
+        self._refresh_explorer_list()
+        self._load_frame(frame)
+        self._refresh_top_bar_counts()
+        self._update_inspector()
+        self._refresh_detect_overlays()
 
     # ==================== Dataset Import ====================
 
     def _import_yolo_dataset(self):
         root_dir = QFileDialog.getExistingDirectory(
-            self, "选择数据集根目录（含 images/ 和 labels/）", ""
+            self, tr("msg.select_yolo_root"), ""
         )
         if not root_dir:
             return
@@ -732,9 +1172,8 @@ class MainWindow(QMainWindow):
         if not image_path.is_dir() or not label_path.is_dir():
             QMessageBox.warning(
                 self,
-                "无效目录",
-                "未找到 images/ 和 labels/ 子目录。\n"
-                "请选择包含这两个子目录的数据集根目录（与导出 YOLO 后的目录一致）。",
+                tr("msg.invalid_dir_title"),
+                tr("msg.invalid_yolo_dir"),
             )
             return
 
@@ -750,8 +1189,8 @@ class MainWindow(QMainWindow):
             if result.needs_task_choice:
                 QMessageBox.information(
                     self,
-                    "需要选择格式",
-                    "未在 data.yaml 中找到 task / kpt_shape，不能把姿态或旋转框静默当成多边形。",
+                    tr("msg.need_format_title"),
+                    tr("msg.need_format_body"),
                 )
                 task = self.file_ctrl.prompt_yolo_import_task(self, required=True)
                 if not task:
@@ -763,11 +1202,13 @@ class MainWindow(QMainWindow):
                 result, "YOLO", image_files, frame_annotations, class_names, split_map
             )
         except Exception as e:
-            QMessageBox.critical(self, "导入失败", f"导入时发生错误:\n{str(e)}")
+            QMessageBox.critical(
+                self, tr("msg.import_failed_title"), tr("msg.import_failed_body", err=str(e))
+            )
 
     def _import_voc_dataset(self):
         root_dir = QFileDialog.getExistingDirectory(
-            self, "选择数据集根目录（含 Annotations/ 和 JPEGImages/）", ""
+            self, tr("msg.select_voc_root"), ""
         )
         if not root_dir:
             return
@@ -779,8 +1220,8 @@ class MainWindow(QMainWindow):
         if not image_dir.is_dir() or not label_dir.is_dir():
             QMessageBox.warning(
                 self,
-                "无效目录",
-                "未找到 Annotations/ 和 JPEGImages/ 子目录。\n请选择包含这两个子目录的根目录。",
+                tr("msg.invalid_dir_title"),
+                tr("msg.invalid_voc_dir"),
             )
             return
 
@@ -793,11 +1234,13 @@ class MainWindow(QMainWindow):
                 result, "VOC", image_files, frame_annotations, class_names, split_map
             )
         except Exception as e:
-            QMessageBox.critical(self, "导入失败", f"导入时发生错误:\n{str(e)}")
+            QMessageBox.critical(
+                self, tr("msg.import_failed_title"), tr("msg.import_failed_body", err=str(e))
+            )
 
     def _import_coco_dataset(self):
         root_dir = QFileDialog.getExistingDirectory(
-            self, "选择数据集根目录（含 annotations/ 和 images/）", ""
+            self, tr("msg.select_coco_root"), ""
         )
         if not root_dir:
             return
@@ -809,8 +1252,8 @@ class MainWindow(QMainWindow):
         if not image_dir.is_dir() or not label_dir.is_dir():
             QMessageBox.warning(
                 self,
-                "无效目录",
-                "未找到 annotations/ 和 images/ 子目录。\n请选择包含这两个子目录的根目录。",
+                tr("msg.invalid_dir_title"),
+                tr("msg.invalid_coco_dir"),
             )
             return
 
@@ -823,19 +1266,21 @@ class MainWindow(QMainWindow):
                 result, "COCO", image_files, frame_annotations, class_names, split_map
             )
         except Exception as e:
-            QMessageBox.critical(self, "导入失败", f"导入时发生错误:\n{str(e)}")
+            QMessageBox.critical(
+                self, tr("msg.import_failed_title"), tr("msg.import_failed_body", err=str(e))
+            )
 
     def _show_import_result(
         self, result, format_name: str, image_files, frame_annotations, class_names, split_map
     ):
-        msg = f"[{format_name}] 导入完成\n\n{result.summary()}"
+        msg = tr("msg.import_result_header", fmt=format_name, summary=result.summary())
         if result.parse_errors:
-            msg += f"\n\n共 {len(result.parse_errors)} 个警告"
+            msg += tr("msg.import_warnings_suffix", count=len(result.parse_errors))
 
         reply = QMessageBox.question(
             self,
-            "导入结果",
-            msg + "\n\n是否在新窗口中打开？",
+            tr("msg.import_result_title"),
+            msg + tr("msg.import_open_new_win"),
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.Yes,
         )
@@ -914,9 +1359,12 @@ class MainWindow(QMainWindow):
             self._refresh_explorer_list()
             self._refresh_top_bar_counts()
             self._show_status(
-                f"已导入: {len(self.project.image_files)} 张图片, "
-                f"{sum(len(a) for a in self.project.frame_annotations.values())} 个标注, "
-                f"{len(self.project.class_names)} 个类别",
+                tr(
+                    "status.imported_summary",
+                    images=len(self.project.image_files),
+                    anns=sum(len(a) for a in self.project.frame_annotations.values()),
+                    classes=len(self.project.class_names),
+                ),
                 4000,
             )
 
@@ -948,7 +1396,12 @@ class MainWindow(QMainWindow):
         self._update_frame_label()
         self._refresh_top_bar_counts()
         self._show_status(
-            f"视频: {path.name} | {meta['total_frames']} 帧 | {meta['fps']:.1f} fps",
+            tr(
+                "status.video_info",
+                name=path.name,
+                frames=meta["total_frames"],
+                fps=meta["fps"],
+            ),
             4000,
         )
         self._load_frame(0)
@@ -976,7 +1429,9 @@ class MainWindow(QMainWindow):
         self._refresh_explorer_list()
         self._refresh_top_bar_counts()
         self._update_frame_label()
-        self._show_status(f"目录: {directory.name} | {len(files)} 张图片", 4000)
+        self._show_status(
+            tr("status.dir_info", name=directory.name, count=len(files)), 4000
+        )
         self._load_frame(0)
 
     # ==================== Frame Loading ====================
@@ -1111,8 +1566,8 @@ class MainWindow(QMainWindow):
 
         class_name, ok = QInputDialog.getText(
             self,
-            "创建标注类别",
-            "使用矩形/多边形工具前，请先创建一个类别（例如: person, car）：",
+            tr("msg.create_class_title"),
+            tr("msg.create_class_prompt"),
             text="object",
         )
         name = class_name.strip() if ok and class_name else ""
@@ -1124,7 +1579,7 @@ class MainWindow(QMainWindow):
             return True
 
         self.state_manager.set_tool(Tool.SELECT)
-        self._show_status("请先创建类别后再使用绘制工具", 3500)
+        self._show_status(tr("status.need_class_before_draw"), 3500)
         return False
 
     def select_tool_with_guard(self, tool: Tool) -> bool:
@@ -1150,13 +1605,9 @@ class MainWindow(QMainWindow):
 
     def _on_format_tool_info(self, key: str) -> None:
         if key == "obb":
-            self._show_status(
-                "OBB 旋转框：支持通过「文件 → 导入/导出 YOLO OBB」读写与画布可视化预览", 5000
-            )
+            self._show_status(tr("status.obb_info"), 5000)
         elif key == "pose":
-            self._show_status(
-                "Pose 姿态关键点：支持 YOLO-Pose / COCO Keypoints 导入导出与画布渲染", 5000
-            )
+            self._show_status(tr("status.pose_info"), 5000)
 
     def _on_tool_changed(self, tool: Tool):
         self.canvas.set_tool(tool)
@@ -1164,13 +1615,15 @@ class MainWindow(QMainWindow):
         self.inspector.set_selected_tool(tool.value)
 
         tool_labels = {
-            Tool.SELECT: "选择",
-            Tool.RECTANGLE: "矩形标注",
-            Tool.POLYGON: "多边形绘制",
-            Tool.ERASER: "删除标注",
-            Tool.SAM_CLICK: "SAM 点选",
+            Tool.SELECT: tr("tool.label_select"),
+            Tool.RECTANGLE: tr("tool.label_rectangle"),
+            Tool.POLYGON: tr("tool.label_polygon"),
+            Tool.ERASER: tr("tool.label_eraser"),
+            Tool.SAM_CLICK: tr("tool.label_sam_click"),
         }
-        self._show_status(f"当前工具: {tool_labels.get(tool, tool.value)}", 2000)
+        self._show_status(
+            tr("status.current_tool", tool=tool_labels.get(tool, tool.value)), 2000
+        )
 
     # ==================== Annotation Handlers ====================
 
@@ -1187,7 +1640,9 @@ class MainWindow(QMainWindow):
         self._update_inspector()
         self._refresh_top_bar_counts()
         self._refresh_explorer_list()
-        self._show_status(f"多边形标注已创建 [{ann.id}], {len(polygon)} 个顶点", 3000)
+        self._show_status(
+            tr("status.polygon_created", id=ann.id, count=len(polygon)), 3000
+        )
 
     def _on_annotation_modified(self, ann_id: int, new_bbox: tuple):
         self.ann_ctrl.modify_annotation(ann_id, new_bbox)
@@ -1209,7 +1664,7 @@ class MainWindow(QMainWindow):
         self.project.update_annotation(ann_id, visible=visible, record_history=False)
         self._save_frame_annotations(self.state_manager._state.current_frame)
         self.canvas.update()
-        self._show_status("已显示标注" if visible else "已隐藏标注", 1800)
+        self._show_status(tr("status.ann_shown") if visible else tr("status.ann_hidden"), 1800)
 
     def _on_annotations_changed(self, annotations: list):
         _ = annotations
@@ -1252,7 +1707,7 @@ class MainWindow(QMainWindow):
         self.project.class_names[class_id] = name
         self.ann_ctrl.add_class(name)
         self.inspector.set_class_names(self.project.class_names)
-        self._show_status(f"已添加类别: {name}", 2000)
+        self._show_status(tr("status.class_added", name=name), 2000)
 
     def _on_class_renamed(self, class_id: int, new_name: str):
         self.project.class_names[class_id] = new_name
@@ -1260,7 +1715,7 @@ class MainWindow(QMainWindow):
         self.inspector.set_class_names(self.project.class_names)
         self._update_inspector()
         self.canvas.update()
-        self._show_status(f"已重命名类别为: {new_name}", 2000)
+        self._show_status(tr("status.class_renamed", name=new_name), 2000)
 
     def _on_class_deleted(self, class_id: int):
         self.ann_ctrl.delete_class(class_id)
@@ -1368,7 +1823,7 @@ class MainWindow(QMainWindow):
             self._update_inspector()
             self._refresh_top_bar_counts()
             self._refresh_explorer_list()
-            self._show_status(f"已删除 {len(ids)} 个标注", 2000)
+            self._show_status(tr("status.batch_deleted", count=len(ids)), 2000)
 
     def _on_multi_selection_changed(self, ids: set):
         self.project.set_selection(ids)
@@ -1432,8 +1887,8 @@ class MainWindow(QMainWindow):
             return True
         reply = QMessageBox.question(
             self,
-            "未保存的修改",
-            "当前项目有未保存的修改，是否保存？",
+            tr("msg.unsaved_title"),
+            tr("msg.unsaved_body"),
             QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel,
         )
         if reply == QMessageBox.Save:
@@ -1478,7 +1933,9 @@ class MainWindow(QMainWindow):
             self.state_manager.set_frame(saved_frame)
             self._update_frame_label()
             self._refresh_top_bar_counts()
-            self._show_status(f"视频: {path.name} | {total_frames} 帧", 4000)
+            self._show_status(
+                tr("status.video_info_simple", name=path.name, frames=total_frames), 4000
+            )
             if self.project.video_capture is not None:
                 self._load_frame(saved_frame)
 
@@ -1521,18 +1978,20 @@ class MainWindow(QMainWindow):
 
     def _export_yolo_dataset(self):
         if not self.project.frame_annotations and not self.project.image_files:
-            QMessageBox.warning(self, "警告", "没有数据可导出")
+            QMessageBox.warning(self, tr("common.warning"), tr("msg.no_data_export"))
             return
         result = self.export_ctrl.export_batch("yolo", parent_widget=self)
         if result:
             extra = result.get("skip_message") or ""
             QMessageBox.information(
                 self,
-                "导出成功",
-                "YOLO 数据集已导出。\n"
-                f"Train: {result.get('train', 0)} 张\n"
-                f"Val: {result.get('val', 0)} 张\n"
-                f"Test: {result.get('test', 0)} 张"
+                tr("msg.export_success_title"),
+                tr(
+                    "msg.export_yolo_done",
+                    train=result.get("train", 0),
+                    val=result.get("val", 0),
+                    test=result.get("test", 0),
+                )
                 + (f"\n{extra}" if extra else ""),
             )
 
@@ -1541,14 +2000,14 @@ class MainWindow(QMainWindow):
 
     def _export_current_frame(self, format_type: str):
         if self.canvas._image is None and self._current_image_path is None:
-            QMessageBox.warning(self, "警告", "未加载图片")
+            QMessageBox.warning(self, tr("common.warning"), tr("msg.no_image_loaded"))
             return
         if not self.project.current_annotations:
-            QMessageBox.warning(self, "警告", "当前帧没有标注")
+            QMessageBox.warning(self, tr("common.warning"), tr("msg.no_anns_current"))
             return
 
         output_dir = QFileDialog.getExistingDirectory(
-            self, "选择导出目录", "", QFileDialog.ShowDirsOnly | QFileDialog.DontResolveSymlinks
+            self, tr("common.select_output_dir"), "", QFileDialog.ShowDirsOnly | QFileDialog.DontResolveSymlinks
         )
         if not output_dir:
             return
@@ -1564,7 +2023,7 @@ class MainWindow(QMainWindow):
                 else self.project.image_files[0]
             )
         else:
-            QMessageBox.warning(self, "警告", "无法确定图片路径")
+            QMessageBox.warning(self, tr("common.warning"), tr("msg.cannot_determine_img_path"))
             return
 
         annotations = [
@@ -1583,25 +2042,29 @@ class MainWindow(QMainWindow):
             exporter = self._get_exporter(format_type)
             exporter.set_classes(self.project.class_names)
             output_path = exporter.export_current_frame(annotations, image_path, output_dir)
-            self._show_status(f"已导出到: {output_path}", 5000)
-            QMessageBox.information(self, "导出成功", f"标注已导出到:\n{output_path}")
+            self._show_status(tr("status.exported_to", path=output_path), 5000)
+            QMessageBox.information(
+                self, tr("msg.export_success_title"), tr("status.exported_to", path=output_path)
+            )
         except Exception as e:
-            QMessageBox.critical(self, "导出失败", f"导出时出错:\n{str(e)}")
+            QMessageBox.critical(
+                self, tr("msg.export_failed_title"), tr("msg.export_failed_body", err=str(e))
+            )
 
     def _export_batch(self, format_type: str):
         if not self.project.frame_annotations and not self.project.image_files:
-            QMessageBox.warning(self, "警告", "没有可导出的标注")
+            QMessageBox.warning(self, tr("common.warning"), tr("msg.no_anns_export"))
             return
         result = self.export_ctrl.export_batch(format_type, parent_widget=self)
         if result:
-            lines = ["批量导出完成。"]
+            lines = [tr("msg.export_batch_done")]
             for split in ("train", "val", "test"):
-                lines.append(f"{split.capitalize()}: {result.get(split, 0)} 张")
-            QMessageBox.information(self, "导出成功", "\n".join(lines))
+                lines.append(f"{split.capitalize()}: {result.get(split, 0)}")
+            QMessageBox.information(self, tr("msg.export_success_title"), "\n".join(lines))
 
     def _export_mask_current(self):
         if self.canvas._image is None and self._current_image_path is None:
-            QMessageBox.warning(self, "警告", "未加载图片")
+            QMessageBox.warning(self, tr("common.warning"), tr("msg.no_image_loaded"))
             return
 
         if self._current_image_path and isinstance(self._current_image_path, Path):
@@ -1611,29 +2074,29 @@ class MainWindow(QMainWindow):
             if 0 <= idx < len(self.project.image_files):
                 current_file = self.project.image_files[idx]
             else:
-                QMessageBox.warning(self, "警告", "无法确定图片路径")
+                QMessageBox.warning(self, tr("common.warning"), tr("msg.cannot_determine_img_path"))
                 return
         else:
-            QMessageBox.warning(self, "警告", "无法确定图片路径")
+            QMessageBox.warning(self, tr("common.warning"), tr("msg.cannot_determine_img_path"))
             return
 
         annotations = self._get_visible_annotation_dicts()
         if not annotations:
-            QMessageBox.warning(self, "警告", "当前帧没有标注")
+            QMessageBox.warning(self, tr("common.warning"), tr("msg.no_anns_current"))
             return
 
         has_polygon = any(a.get("polygon") for a in annotations)
         if not has_polygon:
             reply = QMessageBox.question(
                 self,
-                "提示",
-                "当前帧标注没有分割 mask 数据。\n是否继续导出（仅输出空白图像）？",
+                tr("common.tip"),
+                tr("msg.mask_no_poly_current"),
                 QMessageBox.Yes | QMessageBox.No,
             )
             if reply == QMessageBox.No:
                 return
 
-        output_dir = QFileDialog.getExistingDirectory(self, "选择输出目录")
+        output_dir = QFileDialog.getExistingDirectory(self, tr("common.select_output_dir"))
         if not output_dir:
             return
 
@@ -1643,29 +2106,33 @@ class MainWindow(QMainWindow):
         try:
             results = exporter.export_single(annotations, current_file, Path(output_dir))
             if not results:
-                QMessageBox.critical(self, "导出失败", "Mask 导出失败：未能写入任何输出文件。")
+                QMessageBox.critical(self, tr("msg.export_failed_title"), tr("msg.mask_export_empty"))
                 return
             count = len(results)
             png_count = len(list(Path(output_dir).rglob("*.png")))
-            self._show_status(f"Mask 已导出 ({count} 个模式, {png_count} 个文件)", 5000)
+            self._show_status(tr("status.mask_exported", count=count, pngs=png_count), 5000)
             QMessageBox.information(
-                self, "导出成功", f"Mask 图像已导出到:\n{output_dir}\n\n共生成 {count} 个文件。"
+                self,
+                tr("msg.export_success_title"),
+                tr("msg.mask_export_ok", out_dir=output_dir, count=count),
             )
         except Exception as e:
-            QMessageBox.critical(self, "导出失败", f"导出 Mask 时出错:\n{str(e)}")
+            QMessageBox.critical(
+                self, tr("msg.export_failed_title"), tr("msg.mask_export_err", err=str(e))
+            )
 
     def _export_mask_batch(self):
         if not self.project.frame_annotations and not self.project.image_files:
-            QMessageBox.warning(self, "警告", "没有可导出的标注")
+            QMessageBox.warning(self, tr("common.warning"), tr("msg.no_anns_export"))
             return
 
-        output_dir = QFileDialog.getExistingDirectory(self, "选择输出根目录")
+        output_dir = QFileDialog.getExistingDirectory(self, tr("common.select_output_root"))
         if not output_dir:
             return
 
         data = self._collect_export_data()
         if not data:
-            QMessageBox.warning(self, "警告", "没有可导出的数据")
+            QMessageBox.warning(self, tr("common.warning"), tr("msg.no_data_export"))
             return
 
         polygon_count = 0
@@ -1678,9 +2145,8 @@ class MainWindow(QMainWindow):
         if polygon_count == 0 and total_count > 0:
             reply = QMessageBox.question(
                 self,
-                "提示",
-                f"共 {total_count} 个标注，但都没有分割 mask (polygon) 数据。\n"
-                "请确认已使用 SAM3 进行分割标注。\n\n是否仍要导出（将生成空白图像）？",
+                tr("common.tip"),
+                tr("msg.mask_no_poly_batch", total=total_count),
                 QMessageBox.Yes | QMessageBox.No,
             )
             if reply == QMessageBox.No:
@@ -1699,54 +2165,61 @@ class MainWindow(QMainWindow):
             )
             if success == 0:
                 QMessageBox.critical(
-                    self, "导出失败", f"批量 Mask 导出失败：没有成功导出任何图片（0/{total}）。"
+                    self, tr("msg.export_failed_title"), tr("msg.mask_batch_empty", total=total)
                 )
                 return
             png_count = len(list(Path(output_dir).rglob("*.png")))
-            msg = f"批量导出完成: {success}/{total}\n"
+            msg = tr("msg.mask_batch_ok", success=success, total=total)
             if split_counts:
                 msg += (
-                    f"\nTrain: {split_counts.get('train', 0)} | "
+                    f"\n\nTrain: {split_counts.get('train', 0)} | "
                     f"Val: {split_counts.get('val', 0)} | "
                     f"Test: {split_counts.get('test', 0)}"
                 )
-            msg += f"\n\n生成 PNG 文件: {png_count} 个"
+            msg += tr("msg.mask_batch_png_count", count=png_count)
             self._show_status(msg.replace("\n", " "), 5000)
-            QMessageBox.information(self, "导出成功", msg)
+            QMessageBox.information(self, tr("msg.export_success_title"), msg)
         except Exception as e:
-            QMessageBox.critical(self, "导出失败", f"批量导出时出错:\n{str(e)}")
+            QMessageBox.critical(
+                self, tr("msg.export_failed_title"), tr("msg.mask_batch_err", err=str(e))
+            )
 
     def _export_yolo_seg_dataset(self):
         if not self.project.frame_annotations and not self.project.image_files:
-            QMessageBox.warning(self, "警告", "没有数据可导出")
+            QMessageBox.warning(self, tr("common.warning"), tr("msg.no_data_export"))
             return
         result = self.export_ctrl.export_batch("yolo_seg", parent_widget=self)
         if result:
             extra = result.get("skip_message") or ""
             QMessageBox.information(
                 self,
-                "导出成功",
-                "YOLO 分割数据集已导出。\n"
-                f"Train: {result.get('train', 0)} 张\n"
-                f"Val: {result.get('val', 0)} 张\n"
-                f"Test: {result.get('test', 0)} 张"
+                tr("msg.export_success_title"),
+                tr(
+                    "msg.export_yolo_seg_done",
+                    train=result.get("train", 0),
+                    val=result.get("val", 0),
+                    test=result.get("test", 0),
+                )
                 + (f"\n{extra}" if extra else ""),
             )
 
-    def _export_yolo_task(self, format_type: str, title: str):
+    def _export_yolo_task(self, format_type: str, title_key: str):
         if not self.project.frame_annotations and not self.project.image_files:
-            QMessageBox.warning(self, "警告", "没有数据可导出")
+            QMessageBox.warning(self, tr("common.warning"), tr("msg.no_data_export"))
             return
         result = self.export_ctrl.export_batch(format_type, parent_widget=self)
         if result:
             extra = result.get("skip_message") or ""
             QMessageBox.information(
                 self,
-                "导出成功",
-                f"{title} 数据集已导出。\n"
-                f"Train: {result.get('train', 0)} 张\n"
-                f"Val: {result.get('val', 0)} 张\n"
-                f"Test: {result.get('test', 0)} 张"
+                tr("msg.export_success_title"),
+                tr(
+                    "msg.export_yolo_task_done",
+                    title=tr(title_key),
+                    train=result.get("train", 0),
+                    val=result.get("val", 0),
+                    test=result.get("test", 0),
+                )
                 + (f"\n{extra}" if extra else ""),
             )
 
@@ -1824,9 +2297,9 @@ class MainWindow(QMainWindow):
 
         self._refresh_detect_overlays()
         if is_detect:
-            self._show_status("Detect 模式：结果仅预览，不写入工程", 4000)
+            self._show_status(tr("status.detect_mode"), 4000)
         else:
-            self._show_status("Annotate 模式", 2000)
+            self._show_status(tr("status.annotate_mode"), 2000)
 
     def _detect_frame_key(self) -> str:
         frame = self.state_manager._state.current_frame
@@ -1839,10 +2312,10 @@ class MainWindow(QMainWindow):
         if not self._product.feature_detect_mode:
             return
         if self.canvas._image is None:
-            QMessageBox.warning(self, "警告", "未加载图片")
+            QMessageBox.warning(self, tr("common.warning"), tr("msg.no_image_loaded"))
             return
         if self.model_ctrl.get_active_detector() is None:
-            QMessageBox.warning(self, "警告", "请先加载检测模型")
+            QMessageBox.warning(self, tr("common.warning"), tr("msg.load_detector_first"))
             return
 
         self._set_app_mode(AppMode.DETECT)
@@ -1869,7 +2342,7 @@ class MainWindow(QMainWindow):
             image_height=h,
             source_path=source,
         )
-        self._show_status(f"Detect 预览：{len(results)} 个目标", 4000)
+        self._show_status(tr("status.detect_preview_count", count=len(results)), 4000)
 
     def _refresh_detect_overlays(self) -> None:
         if not hasattr(self, "detect_ctrl"):
@@ -1891,36 +2364,36 @@ class MainWindow(QMainWindow):
 
     def _clear_detect_preview(self) -> None:
         self.detect_ctrl.clear(self._detect_frame_key())
-        self._show_status("已清除 Detect 预览", 2000)
+        self._show_status(tr("status.detect_cleared"), 2000)
 
     def _export_detect_json(self) -> None:
         if not self.detect_ctrl.state.has_any():
-            QMessageBox.information(self, "提示", "没有可导出的 Detect 结果")
+            QMessageBox.information(self, tr("common.tip"), tr("msg.no_detect_export"))
             return
         path, _ = QFileDialog.getSaveFileName(
-            self, "导出 Detect JSON", "detections.json", "JSON (*.json)"
+            self, tr("msg.export_detect_json"), "detections.json", tr("common.json_filter")
         )
         if not path:
             return
         out = self.detect_ctrl.export_json(Path(path), tool_name=self._product.app_name)
-        self._show_status(f"已导出: {out}", 4000)
+        self._show_status(tr("status.exported_to", path=out), 4000)
 
     def _export_detect_csv(self) -> None:
         if not self.detect_ctrl.state.has_any():
-            QMessageBox.information(self, "提示", "没有可导出的 Detect 结果")
+            QMessageBox.information(self, tr("common.tip"), tr("msg.no_detect_export"))
             return
         path, _ = QFileDialog.getSaveFileName(
-            self, "导出 Detect CSV", "detections.csv", "CSV (*.csv)"
+            self, tr("msg.export_detect_csv"), "detections.csv", tr("common.csv_filter")
         )
         if not path:
             return
         out = self.detect_ctrl.export_csv(Path(path))
-        self._show_status(f"已导出: {out}", 4000)
+        self._show_status(tr("status.exported_to", path=out), 4000)
 
     def _export_detect_overlay(self) -> None:
         frame = self.detect_ctrl.state.get_frame()
         if frame is None or not frame.results:
-            QMessageBox.information(self, "提示", "当前帧没有 Detect 结果")
+            QMessageBox.information(self, tr("common.tip"), tr("msg.no_detect_current"))
             return
         image_path = Path(frame.source_path) if frame.source_path else None
         if image_path is None or not image_path.is_file():
@@ -1928,29 +2401,29 @@ class MainWindow(QMainWindow):
             if isinstance(cur, Path) and cur.is_file():
                 image_path = cur
             else:
-                QMessageBox.warning(self, "警告", "无法定位源图片路径，无法导出叠加图")
+                QMessageBox.warning(self, tr("common.warning"), tr("msg.cannot_locate_source_img"))
                 return
         path, _ = QFileDialog.getSaveFileName(
-            self, "导出叠加图", f"{image_path.stem}_detect.png", "PNG (*.png)"
+            self, tr("msg.export_overlay_title"), f"{image_path.stem}_detect.png", tr("common.png_filter")
         )
         if not path:
             return
         out = self.detect_ctrl.export_active_overlay(image_path, Path(path))
         if out is None:
-            QMessageBox.warning(self, "失败", "叠加图导出失败")
+            QMessageBox.warning(self, tr("common.failed"), tr("msg.overlay_export_failed"))
             return
-        self._show_status(f"已导出叠加图: {out}", 4000)
+        self._show_status(tr("status.overlay_exported", path=out), 4000)
 
     def _convert_detect_to_annotations(self) -> None:
         results = self.detect_ctrl.state.visible_results()
         if not results:
-            QMessageBox.information(self, "提示", "没有可转入的检测结果")
+            QMessageBox.information(self, tr("common.tip"), tr("msg.no_detect_convert"))
             return
         reply = QMessageBox.question(
             self,
-            "转入标注",
+            tr("msg.convert_title"),
             replace_warning_message(
-                f"将用 {len(results)} 个 Detect 结果替换当前帧标注，并切换到 Annotate 模式。继续？",
+                tr("msg.convert_base", count=len(results)),
                 has_polygons=frames_have_polygons([self.project.current_annotations]),
             ),
             QMessageBox.Yes | QMessageBox.No,
@@ -1974,19 +2447,21 @@ class MainWindow(QMainWindow):
         self._refresh_top_bar_counts()
         self._refresh_explorer_list()
         self.canvas.update()
-        msg = f"已转入 {added} 个标注"
-        if skipped:
-            msg += f"，跳过 {skipped}"
+        msg = (
+            tr("status.converted_count_skipped", added=added, skipped=skipped)
+            if skipped
+            else tr("status.converted_count", added=added)
+        )
         self._show_status(msg, 4000)
 
     # ==================== Batch & Dialog Tools ====================
 
     def _process_video(self):
         if self.project.video_capture is None or not self.project.video_capture.isOpened():
-            QMessageBox.warning(self, "警告", "请先打开视频")
+            QMessageBox.warning(self, tr("common.warning"), tr("msg.open_video_first"))
             return
         if not self.model_ctrl.is_grounding_loaded():
-            QMessageBox.warning(self, "警告", "模型未加载")
+            QMessageBox.warning(self, tr("common.warning"), tr("msg.model_not_loaded"))
             return
 
         video_path = str(self.state_manager.state.current_file)
@@ -2017,16 +2492,18 @@ class MainWindow(QMainWindow):
                     )
                 self._set_app_mode(AppMode.DETECT)
                 self._refresh_detect_overlays()
-            self._show_status(f"视频处理完成: {len(results['annotations'])} 帧", 5000)
+            self._show_status(
+                tr("status.video_done", count=len(results["annotations"])), 5000
+            )
 
     def _auto_annotate(self):
         if self.model_ctrl.get_active_detector() is None:
-            QMessageBox.warning(self, "警告", "请先加载检测模型 (GroundingDINO 或自定义 YOLO)")
+            QMessageBox.warning(self, tr("common.warning"), tr("msg.auto_load_detector"))
             return
 
         has_multiple = len(self.project.image_files) > 1 if self.project.image_files else False
         if not has_multiple and self.canvas._image is None:
-            QMessageBox.warning(self, "警告", "未加载图片")
+            QMessageBox.warning(self, tr("common.warning"), tr("msg.no_image_loaded"))
             return
 
         dialog = AutoAnnotateDialog(
@@ -2062,12 +2539,14 @@ class MainWindow(QMainWindow):
                 ]
                 if frames_have_polygons(groups):
                     msg = replace_warning_message(
-                        f"将替换 {len(batch_results)} 帧的已有标注。",
+                        tr("msg.auto_replace_batch", count=len(batch_results)),
                         has_polygons=True,
                         polygon_frame_count=count_frames_with_polygons(groups),
                     )
                     if (
-                        QMessageBox.question(self, "自动标注", msg, QMessageBox.Yes | QMessageBox.No)
+                        QMessageBox.question(
+                            self, tr("msg.auto_title"), msg, QMessageBox.Yes | QMessageBox.No
+                        )
                         != QMessageBox.Yes
                     ):
                         return
@@ -2111,9 +2590,20 @@ class MainWindow(QMainWindow):
                 self._update_inspector()
                 self._refresh_explorer_list()
                 self._refresh_top_bar_counts()
-                status_msg = f"批处理完成: {len(batch_results)} 张图片, {total_added} 个标注"
-                if total_skipped:
-                    status_msg += f"，跳过 {total_skipped} 条无效标签"
+                status_msg = (
+                    tr(
+                        "status.batch_done_skipped",
+                        frames=len(batch_results),
+                        added=total_added,
+                        skipped=total_skipped,
+                    )
+                    if total_skipped
+                    else tr(
+                        "status.batch_done",
+                        frames=len(batch_results),
+                        added=total_added,
+                    )
+                )
                 self._show_status(status_msg, 5000)
                 self._on_frame_changed(self.state_manager._state.current_frame)
             else:
@@ -2131,7 +2621,10 @@ class MainWindow(QMainWindow):
                     if frames_have_polygons([self.project.current_annotations]):
                         if (
                             QMessageBox.question(
-                                self, "自动标注", POLYGON_REPLACE_NOTE, QMessageBox.Yes | QMessageBox.No
+                                self,
+                                tr("msg.auto_title"),
+                                tr("warn.polygon_replace_note"),
+                                QMessageBox.Yes | QMessageBox.No,
                             )
                             != QMessageBox.Yes
                         ):
@@ -2161,35 +2654,35 @@ class MainWindow(QMainWindow):
                     self._refresh_explorer_list()
                     self._refresh_top_bar_counts()
                     self.canvas.update()
-                    self._show_status(f"已添加 {added} 个标注", 3000)
+                    self._show_status(tr("status.single_added", added=added), 3000)
 
             session_log["session_end_time"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             self._auto_annotation_logs.append(session_log)
 
     def _refine_segmentation_current(self):
         if self.canvas._image is None:
-            QMessageBox.warning(self, "警告", "未加载图片")
+            QMessageBox.warning(self, tr("common.warning"), tr("msg.no_image_loaded"))
             return
         anns = list(self.project.current_annotations)
         if not anns:
-            QMessageBox.information(self, "提示", "当前图没有检测框，请先自动标注或手动画框。")
+            QMessageBox.information(self, tr("common.tip"), tr("msg.no_boxes_refine"))
             return
         if not self.model_ctrl.ensure_sam3_loaded(self):
-            self._show_status("SAM3 未加载，补分割已取消", 4000)
+            self._show_status(tr("status.refine_cancelled"), 4000)
             return
 
         from .dialogs.auto_annotate_dialog import _qimage_to_pil
 
         pil = _qimage_to_pil(self.canvas._image)
         if pil is None:
-            QMessageBox.warning(self, "警告", "无法读取当前图像")
+            QMessageBox.warning(self, tr("common.warning"), tr("msg.cannot_read_image"))
             return
 
         pairs = [(a.id, a.bbox) for a in anns]
         prompt = _prompt_from_class_names(self.project.class_names, [a.class_id for a in anns])
         sam = self.model_ctrl.get_sam_model()
         self._refine_expected_frame = self.state_manager._state.current_frame
-        self._show_status("正在对当前图补分割...", 0)
+        self._show_status(tr("status.refine_running"), 0)
         self._refine_worker = RefineSegmentationWorker(
             sam, pil, pairs, prompt=prompt, model_ctrl=self.model_ctrl
         )
@@ -2200,8 +2693,8 @@ class MainWindow(QMainWindow):
 
     def _on_refine_current_error(self, err: str):
         self._refine_expected_frame = None
-        QMessageBox.critical(self, "补分割失败", err)
-        self._show_status("补分割失败", 4000)
+        QMessageBox.critical(self, tr("msg.refine_failed_title"), err)
+        self._show_status(tr("status.refine_failed"), 4000)
 
     def _on_refine_current_finished(self, results: list):
         expected = getattr(self, "_refine_expected_frame", None)
@@ -2210,19 +2703,19 @@ class MainWindow(QMainWindow):
         if expected is not None and current != expected:
             QMessageBox.warning(
                 self,
-                "补分割已丢弃",
-                f"补分割期间已切换帧（期望 {expected}，当前 {current}），结果未写入以免写错图。\n请回到原图后重新补分割。",
+                tr("msg.refine_discarded_title"),
+                tr("msg.refine_discarded_body", expected=expected, current=current),
             )
-            self._show_status("补分割结果已丢弃（帧已切换）", 5000)
+            self._show_status(tr("status.refine_discarded"), 5000)
             return
         updated = self.ann_ctrl.apply_polygons_batch(results)
         self._update_inspector()
         self.canvas.update()
-        self._show_status(f"补分割完成: 更新 {updated} 个多边形", 4000)
+        self._show_status(tr("status.refine_done", count=updated), 4000)
 
     def _refine_segmentation_batch(self):
         if not self.project.image_files:
-            QMessageBox.warning(self, "警告", "未加载任何图片。")
+            QMessageBox.warning(self, tr("common.warning"), tr("msg.no_images_loaded"))
             return
         self.ann_ctrl.save_current_frame_to_project()
 
@@ -2248,7 +2741,7 @@ class MainWindow(QMainWindow):
             })
 
         if not jobs:
-            QMessageBox.information(self, "提示", "没有带检测框的图片可补分割。")
+            QMessageBox.information(self, tr("common.tip"), tr("msg.no_images_with_boxes"))
             return
 
         dialog = RefineSegmentationDialog(self.model_ctrl, jobs, parent=self)
@@ -2267,7 +2760,8 @@ class MainWindow(QMainWindow):
         self._update_inspector()
         self.canvas.update()
         self._show_status(
-            f"批量补分割完成: {len(results_by_frame)} 帧, {total_updated} 个多边形", 5000
+            tr("status.refine_batch_done", frames=len(results_by_frame), count=total_updated),
+            5000,
         )
 
     def _open_image_resize(self):
@@ -2278,14 +2772,14 @@ class MainWindow(QMainWindow):
 
     def _replace_class_labels(self):
         if not self.project.image_files:
-            QMessageBox.warning(self, "警告", "未加载任何图片。")
+            QMessageBox.warning(self, tr("common.warning"), tr("msg.no_images_loaded"))
             return
         if not self.project.class_names:
-            QMessageBox.information(self, "提示", "没有已注册的类别。")
+            QMessageBox.information(self, tr("common.tip"), tr("msg.no_classes_registered"))
             return
         total_annotations = sum(len(anns) for anns in self.project.frame_annotations.values())
         if total_annotations == 0:
-            QMessageBox.information(self, "提示", "当前没有任何标注。")
+            QMessageBox.information(self, tr("common.tip"), tr("msg.no_annotations_yet"))
             return
 
         dialog = ReplaceClassDialog(self.project.class_names, self)
@@ -2297,13 +2791,13 @@ class MainWindow(QMainWindow):
         current_only = dialog.is_current_image_only()
 
         if not target_name:
-            QMessageBox.warning(self, "警告", "请输入目标类别名称。")
+            QMessageBox.warning(self, tr("common.warning"), tr("msg.enter_target_class"))
             return
 
         target_class_id = self._resolve_target_class_id(target_name)
         if source_class_id >= 0 and source_class_id == target_class_id:
             QMessageBox.warning(
-                self, "警告", f'源类别和目标类别相同 ("{target_name}")。无需替换。'
+                self, tr("common.warning"), tr("msg.same_source_target", name=target_name)
             )
             return
 
@@ -2333,7 +2827,7 @@ class MainWindow(QMainWindow):
         self.project.enable_history(True)
 
         if replaced_count == 0:
-            self._show_status("当前图片中没有匹配的标注。", 3000)
+            self._show_status(tr("status.replace_none_matched"), 3000)
             return
 
         if source_class_id >= 0:
@@ -2346,19 +2840,28 @@ class MainWindow(QMainWindow):
         self._update_inspector()
         self.project.current_annotations_changed.emit(self.project.visible_annotations)
         self.canvas.update()
-        self._show_status(f'已替换 {replaced_count} 个标注的类别为 "{target_name}"', 5000)
+        self._show_status(
+            tr("status.replace_done", count=replaced_count, name=target_name), 5000
+        )
 
     def _replace_class_all_frames(self, source_class_id, target_class_id, target_name):
         scope_desc = (
-            "所有类别"
+            tr("msg.all_classes_scope")
             if source_class_id < 0
-            else f'类别 "{self.project.class_names.get(source_class_id, "未知")}"'
+            else tr(
+                "msg.single_class_scope",
+                name=self.project.class_names.get(source_class_id, tr("common.unknown")),
+            )
         )
         reply = QMessageBox.warning(
             self,
-            "确认全局替换",
-            f'即将在所有 {len(self.project.image_files)} 张图片中，\n'
-            f'将 {scope_desc} 的标注替换为 "{target_name}"。\n\n此操作不可撤销。确定继续？',
+            tr("msg.confirm_global_replace_title"),
+            tr(
+                "msg.confirm_global_replace_body",
+                count=len(self.project.image_files),
+                scope=scope_desc,
+                target=target_name,
+            ),
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No,
         )
@@ -2397,7 +2900,13 @@ class MainWindow(QMainWindow):
         self.project.current_annotations_changed.emit(self.project.visible_annotations)
         self.canvas.update()
         self._show_status(
-            f'已替换 {total_replaced} 个标注为 "{target_name}" ({frames_affected}/{len(self.project.image_files)} 张图片)',
+            tr(
+                "status.replace_all_done",
+                count=total_replaced,
+                name=target_name,
+                frames=frames_affected,
+                total=len(self.project.image_files),
+            ),
             5000,
         )
 
@@ -2414,19 +2923,21 @@ class MainWindow(QMainWindow):
     # ==================== Model Menu Actions ====================
 
     def _load_grounding_model(self):
-        from .controllers.model_controller import INFERENCE_BUSY_MESSAGE
+        if self.model_ctrl.is_grounding_loading() or self.model_ctrl.is_onnx_yolo_loading():
+            return
+        busy_msg = get_inference_busy_message()
 
         started = self.model_ctrl.load_grounding_dino(str(_get_project_root()))
         if not started:
-            self._show_status(INFERENCE_BUSY_MESSAGE, 5000)
-            QMessageBox.warning(self, "无法切换模型", INFERENCE_BUSY_MESSAGE)
+            self._show_status(busy_msg, 5000)
+            QMessageBox.warning(self, tr("msg.cannot_switch_model"), busy_msg)
             return
         model = self.model_ctrl.get_grounding_model()
         if model is None:
             return
         if model.is_loaded():
             self._refresh_model_summary()
-            self._show_status("GroundingDINO 已加载", 3000)
+            self._show_status(tr("status.gdino_loaded"), 3000)
         else:
             try:
                 model.loading_progress.disconnect(self._on_model_loading)
@@ -2439,20 +2950,28 @@ class MainWindow(QMainWindow):
             model.loading_progress.connect(self._on_model_loading)
             model.loading_finished.connect(self._on_model_loaded)
             self._show_model_load_progress()
-            self._show_status("正在加载 GroundingDINO...", 0)
+            self._show_status(tr("status.gdino_loading"), 0)
 
     def _unload_grounding_model(self):
-        from .controllers.model_controller import INFERENCE_BUSY_MESSAGE
+        busy_msg = get_inference_busy_message()
 
         if not self.model_ctrl.unload_grounding_dino():
-            self._show_status(INFERENCE_BUSY_MESSAGE, 5000)
-            QMessageBox.warning(self, "无法卸载", INFERENCE_BUSY_MESSAGE)
+            self._show_status(busy_msg, 5000)
+            QMessageBox.warning(self, tr("msg.cannot_unload"), busy_msg)
             return
         self._refresh_model_summary()
-        self._show_status("GroundingDINO 已卸载", 3000)
+        self._show_status(tr("status.gdino_unloaded"), 3000)
 
     def _load_sam_model(self):
-        from .controllers.model_controller import INFERENCE_BUSY_MESSAGE
+        if self.model_ctrl.is_sam3_loading():
+            self._show_status(tr("status.sam3_loading"), 0)
+            return
+        if self.model_ctrl.is_sam3_loaded():
+            self._sync_model_action_states()
+            self._refresh_model_summary()
+            self._show_status(tr("status.sam3_loaded"), 3000)
+            return
+        busy_msg = get_inference_busy_message()
 
         model = self.model_ctrl.get_sam_model()
         if model is None:
@@ -2472,48 +2991,53 @@ class MainWindow(QMainWindow):
         model.loading_finished.connect(self._on_sam3_loaded)
 
         self._show_model_load_progress()
-        self._show_status("正在加载 SAM3...", 0)
+        self._show_status(tr("status.sam3_loading"), 0)
         started = self.model_ctrl.load_sam3(self)
         if not started:
             self._hide_model_load_progress()
             msg = (
-                INFERENCE_BUSY_MESSAGE
+                busy_msg
                 if self.model_ctrl.is_inference_busy
-                else "SAM3 加载已取消"
+                else tr("status.sam3_load_cancelled")
             )
             self._show_status(msg, 4000)
             if self.model_ctrl.is_inference_busy:
-                QMessageBox.warning(self, "无法切换模型", INFERENCE_BUSY_MESSAGE)
+                QMessageBox.warning(self, tr("msg.cannot_switch_model"), busy_msg)
 
     def _on_sam3_loaded(self, success: bool):
         self._hide_model_load_progress()
+        self._sync_model_action_states()
         self._refresh_model_summary()
         if success:
-            self._show_status("SAM3 已加载", 3000)
+            self._show_status(tr("status.sam3_loaded"), 3000)
         else:
-            err = self.model_ctrl.get_last_sam_error() or "未知错误"
-            self._show_status(f"SAM3 加载失败: {err}", 5000)
+            err = self.model_ctrl.get_last_sam_error() or tr("common.unknown")
+            self._show_status(tr("status.sam3_load_failed", err=err), 5000)
 
     def _unload_sam_model(self):
-        from .controllers.model_controller import INFERENCE_BUSY_MESSAGE
+        busy_msg = get_inference_busy_message()
 
         if not self.model_ctrl.unload_sam3():
-            self._show_status(INFERENCE_BUSY_MESSAGE, 5000)
-            QMessageBox.warning(self, "无法卸载", INFERENCE_BUSY_MESSAGE)
+            self._show_status(busy_msg, 5000)
+            QMessageBox.warning(self, tr("msg.cannot_unload"), busy_msg)
             return
         self._refresh_model_summary()
-        self._show_status("SAM3 已卸载", 3000)
+        self._show_status(tr("status.sam3_unloaded"), 3000)
 
     def _load_onnx_yolo_model(self):
-        from .controllers.model_controller import INFERENCE_BUSY_MESSAGE
-        from .models.detector_protocol import ONNX_RUNTIME_MISSING_MESSAGE
+        if self.model_ctrl.is_onnx_yolo_loading() or self.model_ctrl.is_grounding_loading():
+            return
+        from .models.detector_protocol import get_onnx_runtime_missing_message
         from .models.onnx_yolo_model import OnnxYoloModel
 
+        busy_msg = get_inference_busy_message()
+        ort_msg = get_onnx_runtime_missing_message()
+
         if not OnnxYoloModel.is_available():
-            QMessageBox.warning(self, "无法加载 YOLO", ONNX_RUNTIME_MISSING_MESSAGE)
+            QMessageBox.warning(self, tr("msg.cannot_load_yolo"), ort_msg)
             return
         path, _ = QFileDialog.getOpenFileName(
-            self, "选择 YOLO 检测 ONNX", "", "YOLO ONNX (*.onnx);;所有文件 (*.*)"
+            self, tr("msg.select_yolo_onnx"), "", tr("common.onnx_filter")
         )
         if not path:
             return
@@ -2530,40 +3054,40 @@ class MainWindow(QMainWindow):
         model.loading_progress.connect(self._on_model_loading)
         model.loading_finished.connect(self._on_onnx_yolo_loaded)
         self._show_model_load_progress()
-        self._show_status("正在加载自定义 YOLO...", 0)
+        self._show_status(tr("status.yolo_loading"), 0)
         started = self.model_ctrl.load_onnx_yolo(path, self)
         if not started:
             self._hide_model_load_progress()
-            msg = (
-                INFERENCE_BUSY_MESSAGE
-                if self.model_ctrl.is_inference_busy
-                else ONNX_RUNTIME_MISSING_MESSAGE
-            )
+            msg = busy_msg if self.model_ctrl.is_inference_busy else ort_msg
             self._show_status(msg, 4000)
             if self.model_ctrl.is_inference_busy:
-                QMessageBox.warning(self, "无法切换模型", INFERENCE_BUSY_MESSAGE)
+                QMessageBox.warning(self, tr("msg.cannot_switch_model"), busy_msg)
             elif not OnnxYoloModel.is_available():
-                QMessageBox.warning(self, "无法加载 YOLO", ONNX_RUNTIME_MISSING_MESSAGE)
+                QMessageBox.warning(self, tr("msg.cannot_load_yolo"), ort_msg)
 
     def _on_onnx_yolo_loaded(self, success: bool):
         self._hide_model_load_progress()
         self._refresh_model_summary()
         if success:
-            self._show_status("自定义 YOLO 已加载", 3000)
+            self._show_status(tr("status.yolo_loaded"), 3000)
             return
         model = self.model_ctrl.get_onnx_yolo_model()
-        err = model.get_last_error() if model is not None and hasattr(model, "get_last_error") else "未知错误"
-        self._show_status(f"YOLO 加载失败: {err}", 5000)
+        err = (
+            model.get_last_error()
+            if model is not None and hasattr(model, "get_last_error")
+            else tr("common.unknown")
+        )
+        self._show_status(tr("status.yolo_load_failed", err=err), 5000)
 
     def _unload_onnx_yolo_model(self):
-        from .controllers.model_controller import INFERENCE_BUSY_MESSAGE
+        busy_msg = get_inference_busy_message()
 
         if not self.model_ctrl.unload_onnx_yolo():
-            self._show_status(INFERENCE_BUSY_MESSAGE, 5000)
-            QMessageBox.warning(self, "无法卸载", INFERENCE_BUSY_MESSAGE)
+            self._show_status(busy_msg, 5000)
+            QMessageBox.warning(self, tr("msg.cannot_unload"), busy_msg)
             return
         self._refresh_model_summary()
-        self._show_status("自定义 YOLO 已卸载", 3000)
+        self._show_status(tr("status.yolo_unloaded"), 3000)
 
     def _show_model_status(self):
         dlg = ModelStatusDialog(
@@ -2637,7 +3161,7 @@ class MainWindow(QMainWindow):
 
         default_filename = f"annotation_log_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
         file_path, _ = QFileDialog.getSaveFileName(
-            self, "导出日志", default_filename, "JSON 文件 (*.json);;所有文件 (*)"
+            self, tr("msg.export_logs_title"), default_filename, tr("common.json_filter")
         )
         if not file_path:
             return
@@ -2653,23 +3177,23 @@ class MainWindow(QMainWindow):
                 for session in self._auto_annotation_logs
             )
 
-            summary = f"""
-            <h3>日志导出成功</h3>
-            <p><b>导出文件:</b> {Path(file_path).name}</p>
-            <ul>
-            <li>总帧数: {log_data['session_info']['total_frames']}</li>
-            <li>已标注帧数: {len(self.project.frame_annotations)}</li>
-            <li>总标注数: {total_annotations}</li>
-            <li>类别数: {len(self.project.class_names)}</li>
-            <li>操作历史: {len(history)} 条</li>
-            <li>自动标注会话: {auto_sessions} 次</li>
-            <li>自动标注总数: {auto_total_added} 个</li>
-            </ul>
-            """
-            QMessageBox.information(self, "导出成功", summary)
-            self._show_status(f"日志已导出到: {file_path}", 5000)
+            summary = tr(
+                "msg.export_logs_html",
+                filename=Path(file_path).name,
+                total_frames=log_data["session_info"]["total_frames"],
+                ann_frames=len(self.project.frame_annotations),
+                total_anns=total_annotations,
+                classes=len(self.project.class_names),
+                history=len(history),
+                sessions=auto_sessions,
+                auto_total=auto_total_added,
+            )
+            QMessageBox.information(self, tr("msg.export_success_title"), summary)
+            self._show_status(tr("status.log_exported", path=file_path), 5000)
         except Exception as e:
-            QMessageBox.critical(self, "导出失败", f"导出日志时出错:\n{str(e)}")
+            QMessageBox.critical(
+                self, tr("msg.export_failed_title"), tr("msg.export_logs_err", err=str(e))
+            )
 
     def _on_project_dirty_changed(self, is_modified: bool):
         title = self._product.window_title
@@ -2678,22 +3202,50 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(title)
         self.top_bar.set_dirty(is_modified)
 
+    def _disconnect_language_notifier(self) -> None:
+        try:
+            language_notifier().language_changed.disconnect(self._on_language_changed)
+        except (RuntimeError, TypeError):
+            pass
+
+    def _disconnect_model_ctrl_signals(self) -> None:
+        ctrl = getattr(self, "model_ctrl", None)
+        if ctrl is None:
+            return
+        for sig_name, slot in (
+            ("loading_state_changed", self._on_ctrl_loading_state_changed),
+            ("loading_progress_changed", self._on_ctrl_loading_progress_changed),
+            ("model_status_changed", self._on_ctrl_model_status_changed),
+        ):
+            sig = getattr(ctrl, sig_name, None)
+            if sig is not None:
+                try:
+                    sig.disconnect(slot)
+                except (RuntimeError, TypeError):
+                    pass
+
     def closeEvent(self, event):
         if self.project.is_modified:
             reply = QMessageBox.question(
                 self,
-                "未保存的修改",
-                "当前项目有未保存的修改，是否保存？",
+                tr("msg.unsaved_title"),
+                tr("msg.unsaved_body"),
                 QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel,
             )
             if reply == QMessageBox.Save:
                 if self.file_ctrl.save_project(parent_widget=self):
+                    self._disconnect_language_notifier()
+                    self._disconnect_model_ctrl_signals()
                     event.accept()
                 else:
                     event.ignore()
             elif reply == QMessageBox.Discard:
+                self._disconnect_language_notifier()
+                self._disconnect_model_ctrl_signals()
                 event.accept()
             else:
                 event.ignore()
         else:
+            self._disconnect_language_notifier()
+            self._disconnect_model_ctrl_signals()
             event.accept()

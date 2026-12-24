@@ -358,10 +358,11 @@ def test_wiring_files_include_sam_click():
     assert "sam_confirm_requested" in Path("src/gui/components/canvas_widget.py").read_text(encoding="utf-8")
     main = Path("src/gui/main_window.py").read_text(encoding="utf-8")
     assert "SamClickController" in main
-    assert "SAM 点选" in main
-    assert "确认分割" in main
+    assert "action.sam_commit" in main
+    assert "tool.label_sam_click" in main
     assert "commit_available" in main
     assert "sam_confirm_requested" in main
     explorer = Path("src/gui/components/explorer_panel.py").read_text(encoding="utf-8")
     assert "sam_click" in explorer
-    assert "<b>A</b>" in main or "SAM 点选" in main
+    inspector = Path("src/gui/components/inspector_panel.py").read_text(encoding="utf-8")
+    assert "tool.sam_click" in inspector

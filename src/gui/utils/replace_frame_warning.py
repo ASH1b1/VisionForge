@@ -1,9 +1,11 @@
 """Warnings when a whole-frame replace would wipe refined polygons or pose/obb."""
 from __future__ import annotations
 
+from ..i18n import tr
+
 POLYGON_REPLACE_NOTE = (
-    "将清空本帧已有标注（包括多边形、旋转框或关键点），"
-    "再写入自动标注结果。无法自动只补漏框。是否继续？"
+    "Existing annotations on this frame (including polygons, OBB, or keypoints) will be cleared "
+    "and replaced by auto-annotation results. Merging missing boxes only is not supported. Continue?"
 )
 
 
@@ -45,9 +47,9 @@ def replace_warning_message(
 ) -> str:
     if not has_polygons:
         return base
-    extra = POLYGON_REPLACE_NOTE
+    extra = tr("warn.polygon_replace_note")
     if polygon_frame_count > 1:
-        extra = f"共 {polygon_frame_count} 帧含多边形。\n{extra}"
+        extra = tr("warn.polygon_frames_prefix", count=polygon_frame_count, note=extra)
     base = (base or "").rstrip()
     if not base:
         return extra

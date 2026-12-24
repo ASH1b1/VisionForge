@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from ..i18n import tr
 from ..styles.theme_tokens import INK_SECONDARY
 from .dialog_chrome import (
     apply_dialog_chrome,
@@ -28,7 +29,7 @@ class ReplaceClassDialog(QDialog):
 
     def __init__(self, class_names: dict, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("批量替换类别标签")
+        self.setWindowTitle(tr("dialog.replace_class.title"))
         self._class_names = class_names
         apply_dialog_chrome(self, min_width=420)
         self._setup_ui()
@@ -40,8 +41,8 @@ class ReplaceClassDialog(QDialog):
 
         layout.addWidget(
             make_dialog_header(
-                "批量替换类别标签",
-                f"当前工程共有 {len(self._class_names)} 个已注册类别",
+                tr("dialog.replace_class.title"),
+                tr("dialog.replace_class.subtitle", count=len(self._class_names)),
                 self,
             )
         )
@@ -52,17 +53,17 @@ class ReplaceClassDialog(QDialog):
         c_layout.setContentsMargins(14, 12, 14, 12)
         c_layout.setSpacing(8)
 
-        c_layout.addWidget(make_section_label("源类别（替换来源）", card))
+        c_layout.addWidget(make_section_label(tr("dialog.replace_class.source_section"), card))
         self._source_combo = QComboBox(card)
-        self._source_combo.addItem("-- 所有类别 --", self.ALL_CLASSES_KEY)
+        self._source_combo.addItem(tr("dialog.replace_class.all_classes"), self.ALL_CLASSES_KEY)
         for class_id, name in sorted(self._class_names.items()):
             self._source_combo.addItem(f"{name}  (ID: {class_id})", class_id)
         c_layout.addWidget(self._source_combo)
 
         c_layout.addSpacing(4)
-        c_layout.addWidget(make_section_label("目标类别（替换为）", card))
+        c_layout.addWidget(make_section_label(tr("dialog.replace_class.target_section"), card))
         self._target_input = QLineEdit(card)
-        self._target_input.setPlaceholderText("输入目标类别名称...")
+        self._target_input.setPlaceholderText(tr("dialog.replace_class.target_placeholder"))
         c_layout.addWidget(self._target_input)
 
         layout.addWidget(card)
@@ -72,11 +73,11 @@ class ReplaceClassDialog(QDialog):
         s_layout = QVBoxLayout(scope_card)
         s_layout.setContentsMargins(14, 12, 14, 12)
         s_layout.setSpacing(6)
-        s_layout.addWidget(make_section_label("替换范围", scope_card))
+        s_layout.addWidget(make_section_label(tr("dialog.replace_class.scope_section"), scope_card))
 
         self._scope_group = QButtonGroup(self)
-        self._current_image_radio = QRadioButton("仅当前图片", scope_card)
-        self._all_images_radio = QRadioButton("所有图片（全局替换，不可撤销）", scope_card)
+        self._current_image_radio = QRadioButton(tr("dialog.replace_class.current_only"), scope_card)
+        self._all_images_radio = QRadioButton(tr("dialog.replace_class.all_images"), scope_card)
         self._current_image_radio.setChecked(True)
         self._scope_group.addButton(self._current_image_radio, 0)
         self._scope_group.addButton(self._all_images_radio, 1)
@@ -84,16 +85,16 @@ class ReplaceClassDialog(QDialog):
         s_layout.addWidget(self._all_images_radio)
         layout.addWidget(scope_card)
 
-        hint = QLabel("若目标类别尚不存在，将自动注册到类别列表。", self)
+        hint = QLabel(tr("dialog.replace_class.hint"), self)
         hint.setStyleSheet(f"color: {INK_SECONDARY}; font-size: 11px; background: transparent;")
         layout.addWidget(hint)
 
         btn_row = QHBoxLayout()
         btn_row.addStretch(1)
-        cancel_btn = QPushButton("取消", self)
+        cancel_btn = QPushButton(tr("common.cancel"), self)
         set_button_role(cancel_btn, "secondary")
         cancel_btn.clicked.connect(self.reject)
-        ok_btn = QPushButton("确认替换", self)
+        ok_btn = QPushButton(tr("dialog.replace_class.confirm"), self)
         set_button_role(ok_btn, "primary")
         ok_btn.clicked.connect(self.accept)
         btn_row.addWidget(cancel_btn)

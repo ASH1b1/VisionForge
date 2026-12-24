@@ -28,6 +28,7 @@ import random
 import logging
 
 # 导入提示词增强器
+from ..i18n import tr
 from ..utils.prompt_enhancer import PromptEnhancer
 from ..utils.split_utils import allocate_split_counts
 
@@ -350,14 +351,14 @@ class SingleAnnotationWorker(QThread):
         """
         ctrl = self._model_ctrl
         if ctrl is None:
-            self.error.emit("缺少 ModelController，无法持有推理租约")
+            self.error.emit(tr("dialog.auto.missing_ctrl"))
             return
         ctrl.acquire_inference_lease()
         try:
             if self._is_cancelled:
                 return
 
-            self.progress.emit("准备图像...")
+            self.progress.emit(tr("dialog.auto.worker_prepare"))
 
             # Convert QImage to PIL Image without PNG round-trip
             from PIL import Image
@@ -371,9 +372,9 @@ class SingleAnnotationWorker(QThread):
 
             # 获取图片尺寸
             img_width, img_height = pil_image.size
-            self.progress.emit(f"图片尺寸: {img_width}x{img_height}")
+            self.progress.emit(tr("dialog.auto.worker_size", w=img_width, h=img_height))
 
-            self.progress.emit("正在推理...")
+            self.progress.emit(tr("dialog.auto.worker_infer"))
             result = self._detector_model.infer(
                 image=pil_image,
                 text_prompt=self._prompt,
@@ -386,16 +387,16 @@ class SingleAnnotationWorker(QThread):
                 return
 
             if result is None:
-                self.progress.emit("推理失败: 模型返回 None")
+                self.progress.emit(tr("dialog.auto.worker_none_res"))
                 self.annotation_finished.emit([])
                 return
 
             if not result.boxes:
-                self.progress.emit("未检测到目标")
+                self.progress.emit(tr("dialog.auto.worker_no_targets"))
                 self.annotation_finished.emit([])
                 return
 
-            self.progress.emit(f"模型返回 {len(result.boxes)} 个检测框")
+            self.progress.emit(tr("dialog.auto.worker_returned", count=len(result.boxes)))
 
             # 使用统一的处理模块处理检测结果
             # process_raw_detections 内部完成：
@@ -433,7 +434,7 @@ class SingleAnnotationWorker(QThread):
                 for item, polygon in zip(results, polygons):
                     item.polygon = polygon
 
-            self.progress.emit(f"完成! 共 {len(results)} 个有效标注")
+            self.progress.emit(tr("dialog.auto.worker_done", count=len(results)))
             self.annotation_finished.emit(results)
 
         except Exception as e:
@@ -496,17 +497,18 @@ class SingleAnnotationWorker(QThread):
             return
 
         self.progress.emit(
-            "SAM3诊断: detection=%s, sam_boxes=%s, sam_masks=%s, matched=%s, align_iou=%.2f, mode=%s" % (
-                detection_count,
-                info.get("sam_box_count", 0),
-                info.get("sam_mask_count", 0),
-                info.get("matched_count", 0),
-                info.get("alignment_iou_threshold", 0.0),
-                info.get("alignment_mode", "unknown"),
+            tr(
+                "dialog.auto.log_sam_diag",
+                det=detection_count,
+                sb=info.get("sam_box_count", 0),
+                sm=info.get("sam_mask_count", 0),
+                m=info.get("matched_count", 0),
+                iou=info.get("alignment_iou_threshold", 0.0),
+                mode=info.get("alignment_mode", "unknown"),
             )
         )
         if info.get("error"):
-            self.progress.emit(f"SAM3错误: {info['error']}")
+            self.progress.emit(tr("dialog.auto.log_sam_err", err=info["error"]))
 
 
 # 包装批量结果以解决 PySide6 Signal(dict) 传递问题
@@ -611,7 +613,7 @@ class BatchAnnotationWorker(QThread):
 
         ctrl = self._model_ctrl
         if ctrl is None:
-            self.error.emit("缺少 ModelController，无法持有推理租约")
+            self.error.emit(tr("dialog.auto.missing_ctrl"))
             return
         ctrl.acquire_inference_lease()
         try:
@@ -619,7 +621,7 @@ class BatchAnnotationWorker(QThread):
 
             total = len(self._image_files)
             results: Dict[int, List] = {}
-            self.progress.emit(f"开始处理 {total} 张图片...")
+            self.progress.emit(tr("dialog.auto.worker_batch_start", total=total))
 
             with ThreadPoolExecutor(max_workers=1) as io_pool:
                 next_future = None
@@ -630,11 +632,11 @@ class BatchAnnotationWorker(QThread):
                     if self._is_cancelled:
                         if next_future is not None:
                             next_future.cancel()
-                        self.progress.emit("批处理已取消")
+                        self.progress.emit(tr("dialog.auto.worker_batch_cancelled"))
                         return
 
                     self.batch_progress.emit(idx + 1, total)
-                    self.progress.emit(f"[{idx + 1}/{total}] 处理: {img_path.name}")
+                    self.progress.emit(tr("dialog.auto.worker_batch_item", idx=idx + 1, total=total, name=img_path.name))
 
                     prefetch = None
                     if idx + 1 < total and not self._is_cancelled:
@@ -649,7 +651,7 @@ class BatchAnnotationWorker(QThread):
                     next_future = prefetch
 
                     if pil_image is None:
-                        self.progress.emit(f"无法读取图片，已跳过: {img_path.name}")
+                        self.progress.emit(tr("dialog.auto.worker_skip_read", name=img_path.name))
                         continue
 
                     img_width, img_height = pil_image.size
@@ -663,7 +665,7 @@ class BatchAnnotationWorker(QThread):
                     )
 
                     if result is None:
-                        self.progress.emit(f"推理失败，已保留原标注: {img_path.name}")
+                        self.progress.emit(tr("dialog.auto.worker_keep_old", name=img_path.name))
                         continue
 
                     if not result.boxes:
@@ -705,7 +707,7 @@ class BatchAnnotationWorker(QThread):
                 return
 
             self.batch_progress.emit(total, total)
-            self.progress.emit(f"批处理完成! 共处理 {total} 张图片")
+            self.progress.emit(tr("dialog.auto.worker_batch_done", total=total))
             self.batch_finished.emit(BatchResultsWrapper(results))
 
         except Exception as e:
@@ -742,7 +744,7 @@ class AutoAnnotateDialog(QDialog):
 
     def _setup_ui(self):
         """设置UI"""
-        self.setWindowTitle("自动标注图像")
+        self.setWindowTitle(tr("dialog.auto.title"))
         apply_dialog_chrome(self, min_width=580)
         check_url = (
             Path(__file__).resolve().parents[1] / "resources" / "check_white.png"
@@ -837,12 +839,12 @@ class AutoAnnotateDialog(QDialog):
         # ---- Header ----
         head_row = QHBoxLayout()
         head_row.setSpacing(10)
-        title_lbl = QLabel("AI 自动标注", self)
+        title_lbl = QLabel(tr("dialog.auto.header"), self)
         title_lbl.setStyleSheet(
             f"color: {INK_PRIMARY}; font-size: 18px; font-weight: 700; background: transparent;"
         )
         head_row.addWidget(title_lbl)
-        badge_text = "自定义 YOLO ONNX" if is_closed_set else "GroundingDINO · SAM3"
+        badge_text = tr("dialog.auto.engine_yolo") if is_closed_set else tr("dialog.auto.engine_gdino")
         engine_badge = make_pill_badge(badge_text, ACCENT_CINNABAR_TINT, ACCENT_CINNABAR, self)
         engine_badge.setStyleSheet(
             engine_badge.styleSheet() + " border: 1px solid #EBC5BF;"
@@ -851,13 +853,13 @@ class AutoAnnotateDialog(QDialog):
         head_row.addStretch(1)
         layout.addLayout(head_row)
 
-        sub_lbl = QLabel("支持单张或全数据集批量检测，可选联动 SAM3 分割与数据集划分", self)
+        sub_lbl = QLabel(tr("dialog.auto.subtitle"), self)
         sub_lbl.setStyleSheet(f"color: {INK_SECONDARY}; font-size: 12px; background: transparent;")
         layout.addWidget(sub_lbl)
         layout.addWidget(make_hairline(self))
 
         # ---- 01 Mode & Prompt (flat on warm paper) ----
-        layout.addWidget(_make_section_heading("01", "处理模式与文本提示", self))
+        layout.addWidget(_make_section_heading("01", tr("dialog.auto.sec_01"), self))
 
         mode_track = QFrame(self)
         mode_track.setObjectName("modeTrack")
@@ -867,14 +869,18 @@ class AutoAnnotateDialog(QDialog):
 
         self.mode_group = QButtonGroup(self)
         self.mode_group.setExclusive(True)
-        self.single_mode_btn = QPushButton("单张图片", mode_track)
+        self.single_mode_btn = QPushButton(tr("dialog.auto.single_mode"), mode_track)
         self.single_mode_btn.setObjectName("segModeBtn")
         self.single_mode_btn.setCheckable(True)
         self.single_mode_btn.setChecked(True)
         self.single_mode_btn.setCursor(Qt.PointingHandCursor)
 
         n_imgs = len(self._image_files)
-        batch_text = f"批量处理所有图片 ({n_imgs} 张)" if n_imgs else "批量处理所有图片"
+        batch_text = (
+            tr("dialog.auto.batch_mode_count", count=n_imgs)
+            if n_imgs
+            else tr("dialog.auto.batch_mode")
+        )
         self.batch_mode_btn = QPushButton(batch_text, mode_track)
         self.batch_mode_btn.setObjectName("segModeBtn")
         self.batch_mode_btn.setCheckable(True)
@@ -887,14 +893,14 @@ class AutoAnnotateDialog(QDialog):
         track_layout.addWidget(self.batch_mode_btn, stretch=1)
         layout.addWidget(mode_track)
 
-        prompt_lbl = QLabel("提示词 (Prompts)", self)
+        prompt_lbl = QLabel(tr("dialog.auto.prompt_label"), self)
         prompt_lbl.setStyleSheet(
             f"color: {INK_SECONDARY}; font-size: 11.5px; font-weight: 600; background: transparent;"
         )
         layout.addWidget(prompt_lbl)
 
         self.prompt_input = QLineEdit(self)
-        self.prompt_input.setPlaceholderText("例如: person, car, dog")
+        self.prompt_input.setPlaceholderText(tr("dialog.auto.prompt_placeholder"))
         self.prompt_input.setText("person, car, bicycle")
         self.prompt_input.setStyleSheet(
             f"background-color: {BG_CARD}; border: 1px solid {BORDER_STRONG}; "
@@ -904,13 +910,13 @@ class AutoAnnotateDialog(QDialog):
 
         opts_row = QHBoxLayout()
         opts_row.setSpacing(10)
-        unk_lbl = QLabel("未知类别:", self)
+        unk_lbl = QLabel(tr("dialog.auto.unknown_label"), self)
         unk_lbl.setStyleSheet(f"color: {INK_SECONDARY}; font-size: 12px; background: transparent;")
         opts_row.addWidget(unk_lbl)
 
         self._unmatched_combo = QComboBox(self)
-        self._unmatched_combo.addItem("创建新类", UNMATCHED_CREATE)
-        self._unmatched_combo.addItem("跳过未知类", UNMATCHED_SKIP)
+        self._unmatched_combo.addItem(tr("dialog.detect.unmatched_create"), UNMATCHED_CREATE)
+        self._unmatched_combo.addItem(tr("dialog.detect.unmatched_skip"), UNMATCHED_SKIP)
         self._unmatched_combo.setStyleSheet(
             f"background-color: {BG_PARCHMENT}; border: 1px solid {BORDER_HAIRLINE}; "
             f"border-radius: 6px; padding: 4px 8px;"
@@ -918,28 +924,28 @@ class AutoAnnotateDialog(QDialog):
         opts_row.addWidget(self._unmatched_combo)
         opts_row.addSpacing(4)
 
-        self.use_gpu = QCheckBox("GPU 加速 (AMP)", self)
+        self.use_gpu = QCheckBox(tr("dialog.auto.gpu_amp"), self)
         self.use_gpu.setChecked(True)
-        self.use_gpu.setToolTip("启用 CUDA autocast（AMP）。取消后仍用 GPU，但关闭半精度运算")
+        self.use_gpu.setToolTip(tr("dialog.auto.gpu_amp_tip"))
         opts_row.addWidget(self.use_gpu)
 
-        self._segmentation_checkbox = QCheckBox("联动 SAM3 生成多边形", self)
+        self._segmentation_checkbox = QCheckBox(tr("dialog.auto.seg_checkbox"), self)
         self._segmentation_checkbox.setChecked(False)
         self._segmentation_checkbox.setEnabled(True)
-        self._segmentation_checkbox.setToolTip("将额外调用 SAM3 生成多边形，推荐先出框再补分割")
+        self._segmentation_checkbox.setToolTip(tr("dialog.auto.seg_tip"))
         opts_row.addWidget(self._segmentation_checkbox)
 
-        self.prompt_enhance_check = QCheckBox("提示词增强", self)
+        self.prompt_enhance_check = QCheckBox(tr("dialog.auto.enhance_checkbox"), self)
         self.prompt_enhance_check.setChecked(False)
-        self.prompt_enhance_check.setToolTip("使用同义词扩展增强检测效果，包含遥感领域专用词库")
+        self.prompt_enhance_check.setToolTip(tr("dialog.auto.enhance_tip"))
         opts_row.addWidget(self.prompt_enhance_check)
         opts_row.addStretch(1)
         layout.addLayout(opts_row)
 
         self._model_hint_label = make_notice_banner("", tone="amber", parent=self)
         if is_closed_set:
-            self._model_hint_label.setText("当前为自定义 YOLO ONNX，使用模型内类别，无需文本提示")
-            self.prompt_input.setPlaceholderText("YOLO ONNX 预标可留空；文本提示仅用于开放词汇检测器")
+            self._model_hint_label.setText(tr("dialog.auto.yolo_hint"))
+            self.prompt_input.setPlaceholderText(tr("dialog.auto.prompt_yolo_placeholder"))
         else:
             self._model_hint_label.setVisible(False)
         layout.addWidget(self._model_hint_label)
@@ -950,29 +956,29 @@ class AutoAnnotateDialog(QDialog):
         tp_layout = QVBoxLayout(thresh_panel)
         tp_layout.setContentsMargins(12, 10, 12, 12)
         tp_layout.setSpacing(10)
-        tp_layout.addWidget(_make_section_heading("02", "检测与分割阈值参数", thresh_panel))
+        tp_layout.addWidget(_make_section_heading("02", tr("dialog.auto.sec_02"), thresh_panel))
 
         grid = QGridLayout()
         grid.setHorizontalSpacing(18)
         grid.setVerticalSpacing(10)
 
         c_box, self.box_threshold = _make_threshold_cell(
-            "框阈值", "过滤低置信度框", 1, 100, 25, "检测框置信度过滤阈值", thresh_panel
+            tr("dialog.auto.t_box"), tr("dialog.auto.t_box_hint"), 1, 100, 25, tr("dialog.auto.t_box_tip"), thresh_panel
         )
         c_txt, self.text_threshold = _make_threshold_cell(
-            "文本阈值", "文本匹配敏感度", 1, 100, 25, "文本提示词语义匹配阈值", thresh_panel
+            tr("dialog.auto.t_text"), tr("dialog.auto.t_text_hint"), 1, 100, 25, tr("dialog.auto.t_text_tip"), thresh_panel
         )
         c_nms, self.nms_threshold = _make_threshold_cell(
-            "NMS 阈值", "重叠框抑制", 10, 100, 50, "非极大值抑制阈值，100% 禁用", thresh_panel
+            tr("dialog.auto.t_nms"), tr("dialog.auto.t_nms_hint"), 10, 100, 50, tr("dialog.auto.t_nms_tip"), thresh_panel
         )
         c_iou, self.iou_threshold = _make_threshold_cell(
-            "IOU 阈值", "交并比判定", 10, 95, 50, "IoU 阈值，用于判断两个框的重叠程度", thresh_panel
+            tr("dialog.auto.t_iou"), tr("dialog.auto.t_iou_hint"), 10, 95, 50, tr("dialog.auto.t_iou_tip"), thresh_panel
         )
         c_salign, self.sam_alignment_iou_threshold = _make_threshold_cell(
-            "SAM3 对齐", "框与Mask对齐", 1, 95, 10, "GroundingDINO 框与 SAM3 掩码匹配 IoU 阈值", thresh_panel
+            tr("dialog.auto.t_salign"), tr("dialog.auto.t_salign_hint"), 1, 95, 10, tr("dialog.auto.t_salign_tip"), thresh_panel
         )
         c_sconf, self.sam_confidence_threshold = _make_threshold_cell(
-            "SAM3 置信度", "Mask内部过滤", 1, 100, 25, "SAM3 内部 mask 过滤阈值，过高会导致 0 mask", thresh_panel
+            tr("dialog.auto.t_sconf"), tr("dialog.auto.t_sconf_hint"), 1, 100, 25, tr("dialog.auto.t_sconf_tip"), thresh_panel
         )
 
         grid.addWidget(c_box, 0, 0)
@@ -997,7 +1003,7 @@ class AutoAnnotateDialog(QDialog):
         self.split_group.setChecked(True)
         sp_head.addWidget(self.split_group)
 
-        sp_title = QLabel("03  数据集划分（批量模式）", split_panel)
+        sp_title = QLabel(tr("dialog.auto.sec_03"), split_panel)
         sp_title.setStyleSheet(f"color: {INK_PRIMARY}; font-size: 12.5px; font-weight: 700;")
         sp_head.addWidget(sp_title)
         sp_head.addStretch(1)
@@ -1021,7 +1027,7 @@ class AutoAnnotateDialog(QDialog):
 
         preset_row = QHBoxLayout()
         preset_row.setSpacing(6)
-        preset_lbl = QLabel("预设:", self._split_body)
+        preset_lbl = QLabel(tr("dialog.auto.presets_label"), self._split_body)
         preset_lbl.setStyleSheet(f"color: {INK_SECONDARY}; font-size: 12px;")
         preset_row.addWidget(preset_lbl)
 
@@ -1030,7 +1036,7 @@ class AutoAnnotateDialog(QDialog):
             ("8:1:1", (80, 10, 10)),
             ("8:2:0", (80, 20, 0)),
             ("7:2:1", (70, 20, 10)),
-            ("全部 Train", (100, 0, 0)),
+            (tr("dialog.auto.all_train"), (100, 0, 0)),
         ]:
             btn = QPushButton(label, self._split_body)
             btn.setObjectName("presetPillBtn")
@@ -1069,7 +1075,7 @@ class AutoAnnotateDialog(QDialog):
             ratio_row.addWidget(spin)
 
         ratio_row.addStretch(1)
-        self.split_fixed_seed = QCheckBox("固定随机种子", self._split_body)
+        self.split_fixed_seed = QCheckBox(tr("dialog.auto.fixed_seed"), self._split_body)
         self.split_fixed_seed.setChecked(True)
         ratio_row.addWidget(self.split_fixed_seed)
         sb_layout.addLayout(ratio_row)
@@ -1085,10 +1091,10 @@ class AutoAnnotateDialog(QDialog):
         log_panel.setObjectName("recessedLog")
         log_layout = QVBoxLayout(log_panel)
         log_layout.setContentsMargins(12, 8, 12, 8)
-        log_layout.setSpacing(4)
+        log_layout.setSpacing(6)
 
         log_top = QHBoxLayout()
-        log_hdr = QLabel("04  运行日志", log_panel)
+        log_hdr = QLabel(tr("dialog.auto.sec_04"), log_panel)
         log_hdr.setStyleSheet(f"color: {INK_SECONDARY}; font-size: 11.5px; font-weight: 600;")
         log_top.addWidget(log_hdr)
         log_top.addStretch(1)
@@ -1097,11 +1103,25 @@ class AutoAnnotateDialog(QDialog):
         log_top.addWidget(self.progress_label)
         log_layout.addLayout(log_top)
 
+        progress_row = QHBoxLayout()
+        progress_row.setContentsMargins(0, 2, 0, 2)
+        progress_row.setSpacing(8)
         self.progress_bar = QProgressBar(log_panel)
         self.progress_bar.setRange(0, 0)
-        self.progress_bar.setFixedHeight(6)
+        self.progress_bar.setTextVisible(False)
+        self.progress_bar.setFixedHeight(8)
         self.progress_bar.hide()
-        log_layout.addWidget(self.progress_bar)
+        self.progress_pct_label = QLabel("", log_panel)
+        self.progress_pct_label.setStyleSheet(
+            f"color: {ACCENT_CINNABAR}; font-family: {FONT_MONO}; "
+            f"font-size: 11px; font-weight: 700; background: transparent;"
+        )
+        self.progress_pct_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.progress_pct_label.setMinimumWidth(36)
+        self.progress_pct_label.hide()
+        progress_row.addWidget(self.progress_bar, stretch=1)
+        progress_row.addWidget(self.progress_pct_label)
+        log_layout.addLayout(progress_row)
 
         self.log_text = QTextEdit(log_panel)
         self.log_text.setMaximumHeight(68)
@@ -1110,8 +1130,8 @@ class AutoAnnotateDialog(QDialog):
             f"background: transparent; border: none; color: {INK_SECONDARY}; "
             f"font-family: {FONT_MONO}; font-size: 11px; padding: 0;"
         )
-        engine_name = "自定义 YOLO" if is_closed_set else "GroundingDINO"
-        self.log_text.setPlainText(f"[就绪] 引擎: {engine_name} · 调整参数后点击「开始运行」")
+        engine_name = tr("topbar.model_custom_yolo") if is_closed_set else tr("topbar.model_grounding_dino")
+        self.log_text.setPlainText(tr("dialog.auto.log_ready", engine=engine_name))
         log_layout.addWidget(self.log_text)
         layout.addWidget(log_panel)
 
@@ -1124,17 +1144,17 @@ class AutoAnnotateDialog(QDialog):
         footer_dot.setStyleSheet(f"color: {ACCENT_CINNABAR}; font-size: 10px; background: transparent;")
         btn_layout.addWidget(footer_dot)
 
-        self.batch_info_label = QLabel("单张图片模式", self)
+        self.batch_info_label = QLabel(tr("dialog.auto.footer_single"), self)
         self.batch_info_label.setStyleSheet(
             f"color: {INK_SECONDARY}; font-size: 12px; font-weight: 600; background: transparent;"
         )
         btn_layout.addWidget(self.batch_info_label)
         btn_layout.addStretch(1)
 
-        self.cancel_btn = QPushButton("取消", self)
+        self.cancel_btn = QPushButton(tr("common.cancel"), self)
         set_button_role(self.cancel_btn, "secondary")
         self.cancel_btn.clicked.connect(self._on_cancel)
-        self.run_btn = QPushButton("开始运行", self)
+        self.run_btn = QPushButton(tr("dialog.auto.run_btn"), self)
         set_button_role(self.run_btn, "primary")
         self.run_btn.clicked.connect(self._on_run)
         btn_layout.addWidget(self.cancel_btn)
@@ -1146,7 +1166,7 @@ class AutoAnnotateDialog(QDialog):
     def _set_single_mode(self):
         """设置单张模式"""
         self._batch_mode = False
-        self.batch_info_label.setText("单张图片模式")
+        self.batch_info_label.setText(tr("dialog.auto.footer_single"))
         self.progress_bar.setRange(0, 0)
         self.split_group.setChecked(False)
         self.split_group.setEnabled(False)
@@ -1156,7 +1176,7 @@ class AutoAnnotateDialog(QDialog):
         """设置批量模式"""
         self._batch_mode = True
         count = len(self._image_files)
-        self.batch_info_label.setText(f"将处理 {count} 张图片")
+        self.batch_info_label.setText(tr("dialog.auto.footer_batch", count=count))
         self.batch_mode_btn.setChecked(True)
         self.progress_bar.setRange(0, count)
         self.split_group.setEnabled(True)
@@ -1244,7 +1264,7 @@ class AutoAnnotateDialog(QDialog):
             if self._image_files:
                 self._set_batch_mode()
             else:
-                QMessageBox.warning(self, "警告", "没有可处理的图片列表")
+                QMessageBox.warning(self, tr("common.warning"), tr("dialog.auto.no_images_warn"))
                 self.single_mode_btn.setChecked(True)
         else:
             self._set_single_mode()
@@ -1264,8 +1284,8 @@ class AutoAnnotateDialog(QDialog):
         if self._model_ctrl is None:
             QMessageBox.warning(
                 self,
-                "警告",
-                "缺少 ModelController，无法启动自动标注（需持有推理租约）。",
+                tr("common.warning"),
+                tr("dialog.auto.missing_ctrl"),
             )
             return
 
@@ -1274,13 +1294,13 @@ class AutoAnnotateDialog(QDialog):
             model_ctrl=self._model_ctrl,
         )
         if detector is None:
-            QMessageBox.warning(self, "警告", "请先加载 GroundingDINO 或自定义 YOLO")
+            QMessageBox.warning(self, tr("common.warning"), tr("dialog.auto.load_detector_warn"))
             return
 
         prompt = self.prompt_input.text().strip()
         closed_set = hasattr(detector, "class_names_list")
         if not closed_set and not prompt:
-            QMessageBox.warning(self, "警告", "请输入文本提示")
+            QMessageBox.warning(self, tr("common.warning"), tr("dialog.auto.prompt_warn"))
             return
 
         # Clear stale cancel from a previous Cancel click
@@ -1292,14 +1312,22 @@ class AutoAnnotateDialog(QDialog):
         self.prompt_input.setEnabled(False)
         self.single_mode_btn.setEnabled(False)
         self.batch_mode_btn.setEnabled(False)
+        if self._batch_mode and self._image_files:
+            self.progress_bar.setRange(0, len(self._image_files))
+            self.progress_bar.setValue(0)
+            self.progress_pct_label.setText("0%")
+            self.progress_pct_label.show()
+        else:
+            self.progress_bar.setRange(0, 0)
+            self.progress_pct_label.hide()
         self.progress_bar.show()
-        self._log(f"提示词: {prompt}")
-        self._log(f"框阈值: {self.box_threshold.value()}%")
-        self._log(f"文本阈值: {self.text_threshold.value()}%")
-        self._log(f"NMS 阈值: {self.nms_threshold.value()}%")
-        self._log(f"IOU 阈值: {self.iou_threshold.value()}%")
-        self._log(f"SAM3 对齐IoU: {self.sam_alignment_iou_threshold.value()}%")
-        self._log(f"SAM3 置信度: {self.sam_confidence_threshold.value()}%")
+        self._log(tr("dialog.auto.log_prompt", val=prompt))
+        self._log(tr("dialog.auto.log_box", val=self.box_threshold.value()))
+        self._log(tr("dialog.auto.log_text", val=self.text_threshold.value()))
+        self._log(tr("dialog.auto.log_nms", val=self.nms_threshold.value()))
+        self._log(tr("dialog.auto.log_iou", val=self.iou_threshold.value()))
+        self._log(tr("dialog.auto.log_salign", val=self.sam_alignment_iou_threshold.value()))
+        self._log(tr("dialog.auto.log_sconf", val=self.sam_confidence_threshold.value()))
 
         box_thresh = self.box_threshold.value() / 100.0
         text_thresh = self.text_threshold.value() / 100.0
@@ -1313,35 +1341,40 @@ class AutoAnnotateDialog(QDialog):
         # 解析类别名称列表（与 infer() 一致：逗号/分号分隔，保留多词类名）
         if closed_set:
             class_names = list(detector.class_names_list())
-            self._log(f"YOLO 类别列表: {class_names}")
+            self._log(tr("dialog.auto.log_yolo_classes", classes=class_names))
         else:
             class_names = _class_names_from_prompt(prompt)
-            self._log(f"类别列表: {class_names}")
-        self._log(f"GPU AMP: {'开' if use_amp else '关'}")
+            self._log(tr("dialog.auto.log_classes", classes=class_names))
+        self._log(
+            tr(
+                "dialog.auto.log_amp",
+                state=tr("dialog.auto.log_amp_on") if use_amp else tr("dialog.auto.log_amp_off"),
+            )
+        )
 
         # 应用提示词增强（封闭集 YOLO 不改 names）
         if not closed_set and self.prompt_enhance_check.isChecked():
             original_prompt = prompt
             prompt = self._prompt_enhancer.enhance(prompt)
             class_names = self._prompt_enhancer.enhance_list(original_prompt)
-            self._log(f"提示词增强后: {prompt}")
-            self._log(f"增强后类别列表: {class_names}")
+            self._log(tr("dialog.auto.log_enhanced_prompt", val=prompt))
+            self._log(tr("dialog.auto.log_enhanced_classes", classes=class_names))
 
         want_seg = self.is_segmentation_enabled()
         if want_seg:
             if self._model_ctrl is None:
                 QMessageBox.warning(
                     self,
-                    "警告",
-                    "无法按需加载 SAM3（缺少 ModelController）。请取消「同时生成多边形」或先从模型菜单加载 SAM3。",
+                    tr("common.warning"),
+                    tr("dialog.auto.sam_no_ctrl"),
                 )
                 self._restore_controls()
                 return
             if not self._model_ctrl.ensure_sam3_loaded(self):
                 QMessageBox.warning(
                     self,
-                    "已中止",
-                    "SAM3 未加载，已中止自动标注。\n可取消「同时生成多边形」后仅出框，或稍后再试。",
+                    tr("dialog.auto.sam_aborted_title"),
+                    tr("dialog.auto.sam_aborted_body"),
                 )
                 self._restore_controls()
                 return
@@ -1376,7 +1409,7 @@ class AutoAnnotateDialog(QDialog):
             if parent and hasattr(parent, 'canvas') and parent.canvas._image:
                 image = parent.canvas._image
             else:
-                QMessageBox.warning(self, "警告", "未加载图片")
+                QMessageBox.warning(self, tr("common.warning"), tr("msg.no_image_loaded"))
                 self._restore_controls()
                 return
 
@@ -1412,12 +1445,13 @@ class AutoAnnotateDialog(QDialog):
         self.single_mode_btn.setEnabled(True)
         self.batch_mode_btn.setEnabled(True)
         self.progress_bar.hide()
+        self.progress_pct_label.hide()
 
     def _on_cancel(self) -> None:
         """取消操作：协作打断 generate，线程结束后再关闭对话框。"""
         if self._worker and self._worker.isRunning():
             self._worker.cancel()
-            self.progress_label.setText("正在停止…")
+            self.progress_label.setText(tr("common.stopping"))
             self.run_btn.setEnabled(False)
             self.cancel_btn.setEnabled(False)
             self._close_when_worker_done = True
@@ -1442,9 +1476,13 @@ class AutoAnnotateDialog(QDialog):
 
     def _on_batch_progress(self, current: int, total: int) -> None:
         """批量进度更新"""
-        self.progress_bar.setValue(current)
-        self.progress_bar.setMaximum(total)
-        self.progress_label.setText(f"处理中: {current}/{total}")
+        safe_total = max(1, int(total))
+        self.progress_bar.setRange(0, safe_total)
+        self.progress_bar.setValue(min(int(current), safe_total))
+        pct = int(round(100 * current / total)) if total > 0 else 0
+        self.progress_pct_label.setText(f"{pct}%")
+        self.progress_pct_label.setVisible(True)
+        self.progress_label.setText(tr("dialog.auto.progress_batch", current=current, total=total))
 
     def _defer_accept_until_worker_finished(self) -> None:
         """Accept only after QThread.finished — never timed wait(3000)."""
@@ -1477,15 +1515,16 @@ class AutoAnnotateDialog(QDialog):
         if self._close_when_worker_done:
             return
         self._annotations = annotations
-        self._log(f"找到 {len(annotations)} 个标注")
+        self._log(tr("dialog.auto.log_found_single", count=len(annotations)))
 
         self._restore_controls()
-        self.progress_label.setText(f"完成! 找到 {len(annotations)} 个对象")
+        self.progress_label.setText(tr("dialog.auto.single_done_label", count=len(annotations)))
         self._disconnect_worker_result_signals()
 
         QMessageBox.information(
-            self, "成功",
-            f"找到 {len(annotations)} 个标注。\n点击确定添加到当前帧。"
+            self,
+            tr("common.success"),
+            tr("dialog.auto.single_done_msg", count=len(annotations)),
         )
         self._defer_accept_until_worker_finished()
 
@@ -1507,7 +1546,7 @@ class AutoAnnotateDialog(QDialog):
         
         self._batch_results = results
         total_count = sum(len(anns) for anns in results.values())
-        self._log(f"批处理完成! 共找到 {total_count} 个标注")
+        self._log(tr("dialog.auto.log_found_batch", count=total_count))
 
         # ── 计算数据集划分 ──────────────────────────────────────────────────
         if self.split_group.isChecked() and self.split_group.isEnabled() and self._image_files:
@@ -1518,17 +1557,22 @@ class AutoAnnotateDialog(QDialog):
                 for s in self._split_result.values():
                     counts[s] = counts.get(s, 0) + 1
                 self._log(
-                    f"数据集划分: Train={counts['train']} | Val={counts['val']} | Test={counts['test']}"
+                    tr(
+                        "dialog.auto.log_split",
+                        train=counts["train"],
+                        val=counts["val"],
+                        test=counts["test"],
+                    )
                 )
             else:
-                self._log(f"划分比例合计 {total_split}% ≠ 100%，跳过划分")
+                self._log(tr("dialog.auto.log_split_skip", total=total_split))
                 self._split_result = {}
         else:
             self._split_result = {}
         # ───────────────────────────────────────────────────────────────────
 
         self._restore_controls()
-        self.progress_label.setText(f"完成! 共 {total_count} 个标注")
+        self.progress_label.setText(tr("dialog.auto.batch_done_label", count=total_count))
         self._disconnect_worker_result_signals()
 
         split_info = ""
@@ -1536,17 +1580,22 @@ class AutoAnnotateDialog(QDialog):
             counts = {"train": 0, "val": 0, "test": 0}
             for s in self._split_result.values():
                 counts[s] = counts.get(s, 0) + 1
-            split_info = (
-                f"\n\n数据集划分:\n"
-                f"  Train: {counts['train']} 张\n"
-                f"  Val:   {counts['val']} 张\n"
-                f"  Test:  {counts['test']} 张"
+            split_info = tr(
+                "dialog.auto.batch_done_split",
+                train=counts["train"],
+                val=counts["val"],
+                test=counts["test"],
             )
 
         QMessageBox.information(
-            self, "完成",
-            f"批处理完成!\n处理了 {len(results)} 张图片，共找到 {total_count} 个标注。"
-            f"{split_info}\n\n点击确定应用所有标注。"
+            self,
+            tr("common.done"),
+            tr(
+                "dialog.auto.batch_done_msg",
+                frames=len(results),
+                total=total_count,
+                split=split_info,
+            ),
         )
         self._defer_accept_until_worker_finished()
 
@@ -1554,18 +1603,20 @@ class AutoAnnotateDialog(QDialog):
         """错误"""
         if self._close_when_worker_done:
             return
-        self._log(f"错误: {error_msg}")
+        self._log(f"Error: {error_msg}")
         self._restore_controls()
-        self.progress_label.setText("错误!")
+        self.progress_label.setText(tr("dialog.auto.error_label"))
 
         display_error = error_msg if len(error_msg) < 500 else error_msg[:500] + "..."
-        QMessageBox.critical(self, "错误", f"标注失败:\n{display_error}")
+        QMessageBox.critical(
+            self, tr("common.error"), tr("dialog.auto.error_body", err=display_error)
+        )
 
     def closeEvent(self, event):
         """对话框关闭时：线程未结束则忽略关闭，待 finished 后再关。"""
         if self._worker and self._worker.isRunning():
             self._worker.cancel()
-            self.progress_label.setText("正在停止…")
+            self.progress_label.setText(tr("common.stopping"))
             self.run_btn.setEnabled(False)
             self.cancel_btn.setEnabled(False)
             self._close_when_worker_done = True

@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 )
 from PIL import Image, ImageOps
 
+from ..i18n import tr
 from ..styles.theme_tokens import FONT_MONO, INK_SECONDARY
 from ..utils.image_preprocess_common import collect_images, existing_targets
 from ..utils.image_resize import plan_resize_outputs, process_resize_one
@@ -110,7 +111,7 @@ class ImageResizeDialog(QDialog):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("图片缩放")
+        self.setWindowTitle(tr("dialog.resize.title"))
         apply_dialog_chrome(self, min_width=540)
         self.resize(580, 680)
         self._worker: ResizeWorker | None = None
@@ -123,7 +124,11 @@ class ImageResizeDialog(QDialog):
         layout.setSpacing(10)
 
         layout.addWidget(
-            make_dialog_header("批量图片缩放", "按 fit / fill / exact 模式统一调整影像分辨率", self)
+            make_dialog_header(
+                tr("dialog.resize.header"),
+                tr("dialog.resize.subtitle"),
+                self,
+            )
         )
 
         # ---- Source Card ----
@@ -131,23 +136,23 @@ class ImageResizeDialog(QDialog):
         src_col = QVBoxLayout(src_card)
         src_col.setContentsMargins(12, 10, 12, 10)
         src_col.setSpacing(8)
-        src_col.addWidget(make_section_label("源文件", src_card))
+        src_col.addWidget(make_section_label(tr("dialog.resize.src_section"), src_card))
 
         src_row = QHBoxLayout()
         self._src_edit = QLineEdit(src_card)
-        self._src_edit.setPlaceholderText("选择图片文件或目录...")
-        btn_file = QPushButton("选择文件", src_card)
-        btn_file.setFixedWidth(86)
+        self._src_edit.setPlaceholderText(tr("dialog.resize.src_placeholder"))
+        btn_file = QPushButton(tr("dialog.resize.pick_file"), src_card)
+        btn_file.setMinimumWidth(86)
         btn_file.clicked.connect(self._browse_file)
-        btn_dir = QPushButton("选择目录", src_card)
-        btn_dir.setFixedWidth(86)
+        btn_dir = QPushButton(tr("dialog.resize.pick_dir"), src_card)
+        btn_dir.setMinimumWidth(94)
         btn_dir.clicked.connect(self._browse_dir)
         src_row.addWidget(self._src_edit, 1)
         src_row.addWidget(btn_file)
         src_row.addWidget(btn_dir)
         src_col.addLayout(src_row)
 
-        self._recursive_cb = QCheckBox("包含子文件夹", src_card)
+        self._recursive_cb = QCheckBox(tr("dialog.resize.recursive"), src_card)
         self._recursive_cb.setChecked(False)
         src_col.addWidget(self._recursive_cb)
         layout.addWidget(src_card)
@@ -157,18 +162,18 @@ class ImageResizeDialog(QDialog):
         param_col = QVBoxLayout(param_card)
         param_col.setContentsMargins(12, 10, 12, 10)
         param_col.setSpacing(8)
-        param_col.addWidget(make_section_label("目标分辨率与缩放模式", param_card))
+        param_col.addWidget(make_section_label(tr("dialog.resize.params_section"), param_card))
 
         size_row = QHBoxLayout()
         size_row.setSpacing(8)
         self._width_spin = _spin(1, 65535, 800)
         self._height_spin = _spin(1, 65535, 600)
-        detect_btn = QPushButton("检测原图分辨率", param_card)
+        detect_btn = QPushButton(tr("dialog.resize.detect_res"), param_card)
         detect_btn.clicked.connect(self._detect_resolution)
-        size_row.addWidget(QLabel("宽"))
+        size_row.addWidget(QLabel(tr("dialog.resize.width")))
         size_row.addWidget(self._width_spin)
         size_row.addWidget(QLabel("×"))
-        size_row.addWidget(QLabel("高"))
+        size_row.addWidget(QLabel(tr("dialog.resize.height")))
         size_row.addWidget(self._height_spin)
         size_row.addStretch(1)
         size_row.addWidget(detect_btn)
@@ -177,9 +182,9 @@ class ImageResizeDialog(QDialog):
         mode_row = QHBoxLayout()
         mode_row.setSpacing(14)
         self._mode_group = QButtonGroup(self)
-        self._mode_fit = QRadioButton("fit - 等比填充", param_card)
-        self._mode_fill = QRadioButton("fill - 等比裁剪", param_card)
-        self._mode_exact = QRadioButton("exact - 拉伸", param_card)
+        self._mode_fit = QRadioButton(tr("dialog.resize.mode_fit"), param_card)
+        self._mode_fill = QRadioButton(tr("dialog.resize.mode_fill"), param_card)
+        self._mode_exact = QRadioButton(tr("dialog.resize.mode_exact"), param_card)
         self._mode_fit.setChecked(True)
         for i, rb in enumerate((self._mode_fit, self._mode_fill, self._mode_exact)):
             self._mode_group.addButton(rb, i)
@@ -189,14 +194,14 @@ class ImageResizeDialog(QDialog):
 
         opts_row = QHBoxLayout()
         opts_row.setSpacing(8)
-        opts_row.addWidget(QLabel("填充色 RGB:"))
+        opts_row.addWidget(QLabel(tr("dialog.resize.pad_rgb")))
         self._r_spin = _spin(0, 255, 0, 58)
         self._g_spin = _spin(0, 255, 0, 58)
         self._b_spin = _spin(0, 255, 0, 58)
         for spin in (self._r_spin, self._g_spin, self._b_spin):
             opts_row.addWidget(spin)
         opts_row.addSpacing(10)
-        opts_row.addWidget(QLabel("JPEG/WebP 质量:"))
+        opts_row.addWidget(QLabel(tr("dialog.resize.quality")))
         self._quality_spin = _spin(1, 100, 90, 64)
         opts_row.addWidget(self._quality_spin)
         opts_row.addStretch(1)
@@ -208,13 +213,13 @@ class ImageResizeDialog(QDialog):
         out_col = QVBoxLayout(out_card)
         out_col.setContentsMargins(12, 10, 12, 10)
         out_col.setSpacing(8)
-        out_col.addWidget(make_section_label("输出设置", out_card))
+        out_col.addWidget(make_section_label(tr("dialog.resize.out_section"), out_card))
 
         out_row = QHBoxLayout()
-        out_row.addWidget(QLabel("输出目录"))
+        out_row.addWidget(QLabel(tr("dialog.resize.out_dir")))
         self._out_edit = QLineEdit(out_card)
-        self._out_edit.setPlaceholderText("留空则在原图旁生成(加后缀)")
-        out_btn = QPushButton("浏览", out_card)
+        self._out_edit.setPlaceholderText(tr("dialog.resize.out_placeholder"))
+        out_btn = QPushButton(tr("common.browse"), out_card)
         out_btn.setFixedWidth(72)
         out_btn.clicked.connect(self._browse_output)
         out_row.addWidget(self._out_edit, 1)
@@ -222,7 +227,7 @@ class ImageResizeDialog(QDialog):
         out_col.addLayout(out_row)
 
         suffix_row = QHBoxLayout()
-        suffix_row.addWidget(QLabel("文件后缀"))
+        suffix_row.addWidget(QLabel(tr("dialog.resize.suffix")))
         self._suffix_edit = QLineEdit("_resized", out_card)
         self._suffix_edit.setFixedWidth(140)
         suffix_row.addWidget(self._suffix_edit)
@@ -236,7 +241,7 @@ class ImageResizeDialog(QDialog):
         self._progress.setFixedHeight(10)
         layout.addWidget(self._progress)
 
-        self._status = QLabel("就绪", self)
+        self._status = QLabel(tr("common.ready"), self)
         self._status.setStyleSheet(f"color: {INK_SECONDARY}; font-size: 11.5px; background: transparent;")
         layout.addWidget(self._status)
 
@@ -244,22 +249,22 @@ class ImageResizeDialog(QDialog):
         self._log.setReadOnly(True)
         self._log.setMinimumHeight(80)
         self._log.setMaximumHeight(140)
-        self._log.setPlaceholderText("处理日志...")
+        self._log.setPlaceholderText(tr("dialog.resize.log_placeholder"))
         self._log.setStyleSheet(f"font-family: {FONT_MONO}; font-size: 11px;")
         layout.addWidget(self._log)
 
         # ---- Buttons ----
         btn_row = QHBoxLayout()
-        self._run_btn = QPushButton("开始处理", self)
+        self._run_btn = QPushButton(tr("dialog.resize.run_btn"), self)
         set_button_role(self._run_btn, "primary")
         self._run_btn.setMinimumWidth(100)
         self._run_btn.clicked.connect(self._start)
-        self._cancel_btn = QPushButton("取消", self)
+        self._cancel_btn = QPushButton(tr("common.cancel"), self)
         set_button_role(self._cancel_btn, "secondary")
         self._cancel_btn.setMinimumWidth(80)
         self._cancel_btn.setEnabled(False)
         self._cancel_btn.clicked.connect(self._on_cancel_clicked)
-        self._close_btn = QPushButton("关闭", self)
+        self._close_btn = QPushButton(tr("common.close"), self)
         set_button_role(self._close_btn, "secondary")
         self._close_btn.setMinimumWidth(80)
         self._close_btn.clicked.connect(self.reject)
@@ -297,31 +302,31 @@ class ImageResizeDialog(QDialog):
     def _browse_file(self):
         path, _ = QFileDialog.getOpenFileName(
             self,
-            "选择图片",
+            tr("dialog.resize.pick_file_title"),
             "",
-            "Images (*.png *.jpg *.jpeg *.bmp *.tif *.tiff *.webp);;All (*.*)",
+            tr("common.images_filter"),
         )
         if path:
             self._src_edit.setText(path)
 
     def _browse_dir(self):
-        path = QFileDialog.getExistingDirectory(self, "选择目录")
+        path = QFileDialog.getExistingDirectory(self, tr("dialog.resize.pick_dir_title"))
         if path:
             self._src_edit.setText(path)
 
     def _browse_output(self):
-        path = QFileDialog.getExistingDirectory(self, "选择输出目录")
+        path = QFileDialog.getExistingDirectory(self, tr("dialog.resize.pick_out_title"))
         if path:
             self._out_edit.setText(path)
 
     def _detect_resolution(self):
         src = self._src_edit.text().strip()
         if not src:
-            QMessageBox.warning(self, "提示", "请先选择源文件")
+            QMessageBox.warning(self, tr("common.tip"), tr("dialog.resize.warn_no_src"))
             return
         p = Path(src)
         if not p.is_file():
-            QMessageBox.warning(self, "提示", "请选择单个文件（不支持目录）")
+            QMessageBox.warning(self, tr("common.tip"), tr("dialog.resize.warn_single_only"))
             return
         try:
             with Image.open(p) as img:
@@ -329,9 +334,9 @@ class ImageResizeDialog(QDialog):
                 w, h = img.size
             self._width_spin.setValue(w)
             self._height_spin.setValue(h)
-            self._append_log(f"检测分辨率: {p.name} = {w}x{h}")
+            self._append_log(tr("dialog.resize.log_res", name=p.name, w=w, h=h))
         except Exception as e:
-            QMessageBox.critical(self, "错误", f"无法读取图像: {e}")
+            QMessageBox.critical(self, tr("common.error"), tr("dialog.resize.read_err", err=e))
 
     def _current_mode(self) -> str:
         idx = self._mode_group.checkedId()
@@ -349,18 +354,20 @@ class ImageResizeDialog(QDialog):
 
         src = self._src_edit.text().strip()
         if not src:
-            QMessageBox.warning(self, "提示", "请选择源文件或目录")
+            QMessageBox.warning(self, tr("common.tip"), tr("dialog.resize.warn_no_src_or_dir"))
             return
         src_path = Path(src)
         if not src_path.exists():
-            QMessageBox.critical(self, "错误", f"路径不存在: {src}")
+            QMessageBox.critical(
+                self, tr("common.error"), tr("dialog.resize.path_not_found", path=src)
+            )
             return
 
         tw = self._width_spin.value()
         th = self._height_spin.value()
         images = collect_images(src_path, recursive=self._recursive_cb.isChecked())
         if not images:
-            QMessageBox.warning(self, "提示", "未找到支持的图像文件")
+            QMessageBox.warning(self, tr("common.tip"), tr("dialog.resize.no_supported"))
             return
 
         out_str = self._out_edit.text().strip()
@@ -372,8 +379,8 @@ class ImageResizeDialog(QDialog):
         if conflicts:
             reply = QMessageBox.question(
                 self,
-                "确认覆盖",
-                f"将覆盖已有的 {len(conflicts)} 个文件，是否继续？",
+                tr("common.confirm_overwrite"),
+                tr("dialog.resize.overwrite_msg", count=len(conflicts)),
                 QMessageBox.Yes | QMessageBox.No,
                 QMessageBox.No,
             )
@@ -386,7 +393,9 @@ class ImageResizeDialog(QDialog):
 
         self._set_busy(True)
         self._progress.setValue(0)
-        self._status.setText(f"开始处理 {len(images)} 张 -> {tw}x{th} [{mode}]")
+        self._status.setText(
+            tr("dialog.resize.start_msg", count=len(images), w=tw, h=th, mode=mode)
+        )
         self._append_log(self._status.text())
 
         self._worker = ResizeWorker(
@@ -412,9 +421,11 @@ class ImageResizeDialog(QDialog):
     def _on_finished(self, success: int, skipped: int, cancelled: bool):
         self._set_busy(False)
         if cancelled:
-            summary = f"已取消: 成功 {success}，跳过 {skipped}"
+            summary = tr("dialog.resize.done_cancelled", ok=success, skip=skipped)
         else:
-            summary = f"完成: {success} 成功" + (f"，{skipped} 跳过" if skipped else "")
+            summary = tr("dialog.resize.done_ok", ok=success) + (
+                tr("dialog.resize.done_skip_suffix", skip=skipped) if skipped else ""
+            )
             self._progress.setValue(100)
         self._status.setText(summary)
         self._append_log(summary)
@@ -423,7 +434,7 @@ class ImageResizeDialog(QDialog):
     def _on_cancel_clicked(self):
         if self._worker and self._busy:
             self._worker.cancel()
-            self._status.setText("正在取消...")
+            self._status.setText(tr("common.cancelling"))
             self._cancel_btn.setEnabled(False)
 
     def reject(self):

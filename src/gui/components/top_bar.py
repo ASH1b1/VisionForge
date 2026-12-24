@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QFont, QFontMetrics
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
@@ -16,14 +17,17 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import LANG_EN, LANG_ZH, get_language, normalize_language, tr
 from ..styles.theme_tokens import (
     ACCENT_AMBER,
     ACCENT_CINNABAR,
     ACCENT_JADE,
     BG_CARD,
     BG_PAPER,
+    BG_PAPER_ACTIVE,
     BG_PAPER_HOVER,
     BORDER_HAIRLINE,
+    BORDER_STRONG,
     INK_PRIMARY,
     INK_SECONDARY,
 )
@@ -39,6 +43,7 @@ class TopBar(QFrame):
     redo_requested = Signal()
     filter_changed = Signal(str)  # "all" | "unannotated" | "low_conf"
     mode_changed = Signal(str)    # "annotate" | "detect"
+    language_changed = Signal(str)  # "en" | "zh_CN"
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
@@ -85,12 +90,28 @@ class TopBar(QFrame):
                 color: {INK_PRIMARY};
                 font-weight: 600;
             }}
+            QPushButton#langToggleBtn {{
+                background-color: {BG_PAPER_HOVER};
+                border: 1px solid {BORDER_HAIRLINE};
+                border-radius: 6px;
+                padding: 0px 10px;
+                color: {INK_PRIMARY};
+                font-size: 11.5px;
+                font-weight: 600;
+            }}
+            QPushButton#langToggleBtn:hover {{
+                background-color: {BG_CARD};
+                border-color: {BORDER_STRONG};
+            }}
+            QPushButton#langToggleBtn:pressed {{
+                background-color: {BG_PAPER_ACTIVE};
+            }}
             QPushButton#modeAnnotateBtn, QPushButton#modeDetectBtn {{
                 background: transparent;
                 border: none;
                 border-bottom: 2px solid transparent;
                 border-radius: 0px;
-                padding: 0px 10px;
+                padding: 0px 14px;
                 color: {INK_SECONDARY};
                 font-size: 13px;
                 font-weight: 500;
@@ -107,7 +128,11 @@ class TopBar(QFrame):
         )
 
         self._export_menu: QMenu | None = None
+        self._dirty = False
+        self._filter_counts = (0, 0, 0)
+        self._language = LANG_EN
         self._build_ui()
+        self.set_language(get_language())
 
     def _build_ui(self) -> None:
         root = QHBoxLayout(self)
@@ -121,11 +146,11 @@ class TopBar(QFrame):
         left_layout.setContentsMargins(0, 0, 0, 0)
         left_layout.setSpacing(4)
 
-        self.save_btn = self._make_icon_btn("save", "保存工程 (Ctrl+S)")
+        self.save_btn = self._make_icon_btn("save", tr("topbar.save_tip"))
         self.save_btn.clicked.connect(self.save_requested.emit)
-        self.undo_btn = self._make_icon_btn("undo", "撤销 (Ctrl+Z)")
+        self.undo_btn = self._make_icon_btn("undo", tr("topbar.undo_tip"))
         self.undo_btn.clicked.connect(self.undo_requested.emit)
-        self.redo_btn = self._make_icon_btn("redo", "重做 (Ctrl+Y)")
+        self.redo_btn = self._make_icon_btn("redo", tr("topbar.redo_tip"))
         self.redo_btn.clicked.connect(self.redo_requested.emit)
 
         left_layout.addWidget(self.save_btn)
@@ -143,9 +168,9 @@ class TopBar(QFrame):
         self._filter_group = QButtonGroup(self)
         self._filter_group.setExclusive(True)
 
-        self.filter_all_btn = self._make_filter_btn("全部 0", "all", checked=True)
-        self.filter_unannotated_btn = self._make_filter_btn("未标注 0", "unannotated")
-        self.filter_low_conf_btn = self._make_filter_btn("低置信度", "low_conf")
+        self.filter_all_btn = self._make_filter_btn(tr("topbar.filter_all", count=0), "all", checked=True)
+        self.filter_unannotated_btn = self._make_filter_btn(tr("topbar.filter_unannotated", count=0), "unannotated")
+        self.filter_low_conf_btn = self._make_filter_btn(tr("topbar.filter_low_conf"), "low_conf")
 
         for btn in (self.filter_all_btn, self.filter_unannotated_btn, self.filter_low_conf_btn):
             self._filter_group.addButton(btn)
@@ -166,21 +191,21 @@ class TopBar(QFrame):
         self._mode_group = QButtonGroup(self)
         self._mode_group.setExclusive(True)
 
-        self.mode_annotate_btn = QPushButton("Annotate 标注", center_wrap)
+        self.mode_annotate_btn = QPushButton(tr("topbar.mode_annotate"), center_wrap)
         self.mode_annotate_btn.setObjectName("modeAnnotateBtn")
         self.mode_annotate_btn.setCheckable(True)
         self.mode_annotate_btn.setChecked(True)
         self.mode_annotate_btn.setFixedHeight(47)
         self.mode_annotate_btn.setCursor(Qt.PointingHandCursor)
-        self.mode_annotate_btn.setToolTip("标注模式：编辑工程标注")
+        self.mode_annotate_btn.setToolTip(tr("topbar.mode_annotate_tip"))
         self.mode_annotate_btn.clicked.connect(lambda: self.mode_changed.emit("annotate"))
 
-        self.mode_detect_btn = QPushButton("Detect 预览", center_wrap)
+        self.mode_detect_btn = QPushButton(tr("topbar.mode_detect"), center_wrap)
         self.mode_detect_btn.setObjectName("modeDetectBtn")
         self.mode_detect_btn.setCheckable(True)
         self.mode_detect_btn.setFixedHeight(47)
         self.mode_detect_btn.setCursor(Qt.PointingHandCursor)
-        self.mode_detect_btn.setToolTip("检测模式：非破坏性预览与导出")
+        self.mode_detect_btn.setToolTip(tr("topbar.mode_detect_tip"))
         self.mode_detect_btn.clicked.connect(lambda: self.mode_changed.emit("detect"))
 
         self._mode_group.addButton(self.mode_annotate_btn)
@@ -214,18 +239,29 @@ class TopBar(QFrame):
         )
         right_layout.addWidget(self.device_label)
 
-        self.export_btn = QPushButton(" 导出", right_wrap)
+        # Single one-click EN / 中文 language toggle button
+        self.lang_btn = QPushButton(tr("topbar.lang_toggle_en"), right_wrap)
+        self.lang_btn.setObjectName("langToggleBtn")
+        self.lang_btn.setFixedHeight(30)
+        self.lang_btn.setMinimumWidth(82)
+        self.lang_btn.setCursor(Qt.PointingHandCursor)
+        self.lang_btn.setToolTip(tr("topbar.lang_toggle_to_zh_tip"))
+        self.lang_btn.clicked.connect(self._on_lang_toggle_clicked)
+        right_layout.addWidget(self.lang_btn)
+
+        self.export_btn = QPushButton(tr("topbar.export"), right_wrap)
         self.export_btn.setProperty("role", "outline-cinnabar")
         self.export_btn.setIcon(make_icon("export", ACCENT_CINNABAR, 14))
         self.export_btn.setIconSize(QSize(14, 14))
         self.export_btn.setFixedHeight(30)
         self.export_btn.setCursor(Qt.PointingHandCursor)
-        self.export_btn.setToolTip("导出标注数据集")
+        self.export_btn.setToolTip(tr("topbar.export_tip"))
         self.export_btn.clicked.connect(self._popup_export_menu)
         right_layout.addWidget(self.export_btn)
 
         right_wrap.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         root.addWidget(right_wrap, stretch=1)
+        self._sync_mode_button_widths()
 
     def _make_icon_btn(self, icon_name: str, tooltip: str) -> QToolButton:
         btn = QToolButton(self)
@@ -258,21 +294,72 @@ class TopBar(QFrame):
         self._export_menu = menu
 
     def set_dirty(self, dirty: bool) -> None:
-        self.save_btn.setProperty("dirty", "true" if dirty else "false")
+        self._dirty = bool(dirty)
+        self.save_btn.setProperty("dirty", "true" if self._dirty else "false")
         self.save_btn.style().unpolish(self.save_btn)
         self.save_btn.style().polish(self.save_btn)
-        self.save_btn.setToolTip("保存工程 (Ctrl+S) — 有未保存修改" if dirty else "保存工程 (Ctrl+S)")
+        self.save_btn.setToolTip(tr("topbar.save_dirty_tip") if self._dirty else tr("topbar.save_tip"))
 
     def set_filter_counts(self, total: int, unannotated: int, low_conf: int = 0) -> None:
-        self.filter_all_btn.setText(f"全部 {total}")
-        self.filter_unannotated_btn.setText(f"未标注 {unannotated}")
+        self._filter_counts = (int(total), int(unannotated), int(low_conf))
+        self.filter_all_btn.setText(tr("topbar.filter_all", count=total))
+        self.filter_unannotated_btn.setText(tr("topbar.filter_unannotated", count=unannotated))
         if low_conf > 0:
-            self.filter_low_conf_btn.setText(f"低置信度 {low_conf}")
+            self.filter_low_conf_btn.setText(tr("topbar.filter_low_conf_count", count=low_conf))
         else:
-            self.filter_low_conf_btn.setText("低置信度")
+            self.filter_low_conf_btn.setText(tr("topbar.filter_low_conf"))
+
+    def _on_lang_toggle_clicked(self) -> None:
+        self.language_changed.emit(LANG_ZH if self._language == LANG_EN else LANG_EN)
+
+    def _sync_mode_button_widths(self) -> None:
+        for btn in (self.mode_annotate_btn, self.mode_detect_btn):
+            font = QFont(btn.font())
+            font.setPixelSize(13)
+            font.setBold(True)
+            fm = QFontMetrics(font)
+            btn.setMinimumWidth(fm.horizontalAdvance(btn.text()) + 32)
+            btn.updateGeometry()
+
+    def set_language(self, lang: str) -> None:
+        self._language = normalize_language(lang)
+        if self._language == LANG_ZH:
+            self.lang_btn.setText(tr("topbar.lang_toggle_zh"))
+            self.lang_btn.setToolTip(tr("topbar.lang_toggle_to_en_tip"))
+        else:
+            self.lang_btn.setText(tr("topbar.lang_toggle_en"))
+            self.lang_btn.setToolTip(tr("topbar.lang_toggle_to_zh_tip"))
+
+    def retranslate_ui(self) -> None:
+        self.save_btn.setToolTip(tr("topbar.save_dirty_tip") if self._dirty else tr("topbar.save_tip"))
+        self.undo_btn.setToolTip(tr("topbar.undo_tip"))
+        self.redo_btn.setToolTip(tr("topbar.redo_tip"))
+        total, unannotated, low_conf = self._filter_counts
+        self.set_filter_counts(total, unannotated, low_conf)
+        self.mode_annotate_btn.setText(tr("topbar.mode_annotate"))
+        self.mode_annotate_btn.setToolTip(tr("topbar.mode_annotate_tip"))
+        self.mode_detect_btn.setText(tr("topbar.mode_detect"))
+        self.mode_detect_btn.setToolTip(tr("topbar.mode_detect_tip"))
+        self._sync_mode_button_widths()
+        self.export_btn.setText(tr("topbar.export"))
+        self.export_btn.setToolTip(tr("topbar.export_tip"))
+        self.set_language(get_language())
 
     def set_model_summary(self, text: str) -> None:
         self.model_label.setText(text)
+
+    def set_model_loading_active(self, active: bool) -> None:
+        self.model_progress.setVisible(bool(active))
+        if active:
+            self.model_label.setStyleSheet(
+                f"background-color: #F5E2DE; color: {ACCENT_CINNABAR}; "
+                f"border: 1px solid #E5BEB7; border-radius: 5px; "
+                f"padding: 2px 8px; font-size: 12px; font-weight: 700;"
+            )
+        else:
+            self.model_label.setStyleSheet(
+                f"background: transparent; color: {INK_SECONDARY}; font-size: 12px;"
+            )
 
     def set_device(self, device: str) -> None:
         is_gpu = device.strip().lower() in ("cuda", "gpu")
@@ -290,6 +377,7 @@ class TopBar(QFrame):
     def set_mode_checked(self, is_detect: bool) -> None:
         self.mode_annotate_btn.setChecked(not is_detect)
         self.mode_detect_btn.setChecked(is_detect)
+        self._sync_mode_button_widths()
 
     def set_mode_switcher_visible(self, visible: bool) -> None:
         self.mode_annotate_btn.setVisible(visible)

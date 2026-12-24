@@ -4,6 +4,7 @@ from __future__ import annotations
 from PySide6.QtCore import QPoint, QSize, Qt
 from PySide6.QtWidgets import QFrame, QMenu, QToolButton, QVBoxLayout, QWidget
 
+from ..i18n import tr
 from ..styles.theme_tokens import (
     ACCENT_CINNABAR,
     BG_PAPER,
@@ -19,11 +20,11 @@ class NavRail(QFrame):
     """56px left vertical rail with 5 categorized menu triggers."""
 
     ITEMS = (
-        ("file", "文件", "file"),
-        ("edit", "编辑", "edit"),
-        ("view", "视图", "view"),
-        ("model", "模型", "model"),
-        ("help", "帮助", "help"),
+        ("file", "nav.file", "file"),
+        ("edit", "nav.edit", "edit"),
+        ("view", "nav.view", "view"),
+        ("model", "nav.model", "model"),
+        ("help", "nav.help", "help"),
     )
 
     def __init__(self, parent: QWidget | None = None):
@@ -68,10 +69,10 @@ class NavRail(QFrame):
         layout.setContentsMargins(0, 6, 0, 8)
         layout.setSpacing(2)
 
-        for key, label, icon_name in self.ITEMS:
+        for key, label_key, icon_name in self.ITEMS:
             btn = QToolButton(self)
             btn.setObjectName("railBtn")
-            btn.setText(label)
+            btn.setText(tr(label_key))
             btn.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
             btn.setIconSize(QSize(18, 18))
             btn.setFixedSize(55, 52)
@@ -83,6 +84,12 @@ class NavRail(QFrame):
 
         layout.addStretch(1)
         self.set_active("file")
+
+    def retranslate_ui(self) -> None:
+        for key, label_key, _icon_name in self.ITEMS:
+            btn = self._buttons.get(key)
+            if btn is not None:
+                btn.setText(tr(label_key))
 
     def set_menu(self, key: str, menu: QMenu) -> None:
         self._menus[key] = menu

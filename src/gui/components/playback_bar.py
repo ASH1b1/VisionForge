@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import tr
 from ..styles.theme_tokens import (
     BG_PAPER,
     BG_PAPER_HOVER,
@@ -89,12 +90,12 @@ class PlaybackBar(QFrame):
         self.frame_label.setMinimumWidth(56)
         layout.addWidget(self.frame_label)
 
-        self.first_btn = self._make_btn("first", "首帧 (Home)", self.first_requested.emit)
-        self.prev_btn = self._make_btn("prev", "上一帧 (←)", self.prev_requested.emit)
-        self.play_btn = self._make_btn("play", "播放/暂停 (Space)", self.play_toggled.emit)
+        self.first_btn = self._make_btn("first", tr("playback.first_tip"), self.first_requested.emit)
+        self.prev_btn = self._make_btn("prev", tr("playback.prev_tip"), self.prev_requested.emit)
+        self.play_btn = self._make_btn("play", tr("playback.play_tip"), self.play_toggled.emit)
         self.play_btn.setCheckable(True)
-        self.next_btn = self._make_btn("next", "下一帧 (→)", self.next_requested.emit)
-        self.last_btn = self._make_btn("last", "末帧 (End)", self.last_requested.emit)
+        self.next_btn = self._make_btn("next", tr("playback.next_tip"), self.next_requested.emit)
+        self.last_btn = self._make_btn("last", tr("playback.last_tip"), self.last_requested.emit)
 
         for btn in (self.first_btn, self.prev_btn, self.play_btn, self.next_btn, self.last_btn):
             layout.addWidget(btn)
@@ -117,13 +118,13 @@ class PlaybackBar(QFrame):
 
         self.zoom_btn = QPushButton("100%", self)
         self.zoom_btn.setObjectName("zoomPctBtn")
-        self.zoom_btn.setToolTip("重置缩放 (Ctrl+0)")
+        self.zoom_btn.setToolTip(tr("playback.zoom_reset_tip"))
         self.zoom_btn.setCursor(Qt.PointingHandCursor)
         self.zoom_btn.clicked.connect(self.zoom_reset_requested.emit)
         layout.addWidget(self.zoom_btn)
 
-        self.zoom_out_btn = self._make_btn("minus", "缩小 (Ctrl+-)", self.zoom_out_requested.emit, size=14)
-        self.zoom_in_btn = self._make_btn("plus", "放大 (Ctrl++)", self.zoom_in_requested.emit, size=14)
+        self.zoom_out_btn = self._make_btn("minus", tr("playback.zoom_out_tip"), self.zoom_out_requested.emit, size=14)
+        self.zoom_in_btn = self._make_btn("plus", tr("playback.zoom_in_tip"), self.zoom_in_requested.emit, size=14)
         layout.addWidget(self.zoom_out_btn)
         layout.addWidget(self.zoom_in_btn)
 
@@ -160,6 +161,16 @@ class PlaybackBar(QFrame):
 
     def set_zoom(self, zoom: float) -> None:
         self.zoom_btn.setText(f"{int(round(zoom * 100))}%")
+
+    def retranslate_ui(self) -> None:
+        self.first_btn.setToolTip(tr("playback.first_tip"))
+        self.prev_btn.setToolTip(tr("playback.prev_tip"))
+        self.play_btn.setToolTip(tr("playback.play_tip"))
+        self.next_btn.setToolTip(tr("playback.next_tip"))
+        self.last_btn.setToolTip(tr("playback.last_tip"))
+        self.zoom_btn.setToolTip(tr("playback.zoom_reset_tip"))
+        self.zoom_out_btn.setToolTip(tr("playback.zoom_out_tip"))
+        self.zoom_in_btn.setToolTip(tr("playback.zoom_in_tip"))
 
     def show_status(self, message: str, timeout_ms: int = 3000) -> None:
         self._status_timer.stop()

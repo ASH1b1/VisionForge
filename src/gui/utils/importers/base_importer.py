@@ -7,6 +7,7 @@ from abc import ABC, abstractmethod
 import sys
 if not getattr(sys, "frozen", False):
     sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent.parent))
+from src.gui.i18n import tr
 from src.gui.utils.exporters.base_exporter import BaseExporter
 
 
@@ -33,39 +34,45 @@ class ImportResult:
     def summary(self) -> str:
         """生成人类可读的汇总信息"""
         lines = [
-            f"图片总数: {self.total_images}",
-            f"标注总数: {self.total_annotations}",
-            f"成功匹配: {self.matched_pairs} 对",
+            tr("import.summary_total_images", count=self.total_images),
+            tr("import.summary_total_anns", count=self.total_annotations),
+            tr("import.summary_matched", count=self.matched_pairs),
         ]
         if self.detected_task:
-            lines.append(f"判定任务: {self.detected_task}")
+            lines.append(tr("import.summary_task", task=self.detected_task))
         if self.kpt_shape:
-            source = f"（{self.kpt_shape_source}）" if self.kpt_shape_source else ""
-            lines.append(f"kpt_shape: {list(self.kpt_shape)}{source}")
+            source = (
+                tr("import.summary_kpt_source", source=self.kpt_shape_source)
+                if self.kpt_shape_source
+                else ""
+            )
+            lines.append(
+                tr("import.summary_kpt_shape", shape=list(self.kpt_shape), source=source)
+            )
         if self.needs_task_choice:
-            lines.append("无法从 data.yaml 判定格式，请手动选择检测/分割/姿态/OBB")
+            lines.append(tr("import.summary_needs_choice"))
         if self.skipped_incompatible:
-            lines.append(f"因关键点数冲突跳过: {self.skipped_incompatible} 条")
+            lines.append(tr("import.summary_skipped_kpt", count=self.skipped_incompatible))
         if self.unmatched_images:
-            lines.append(f"无标注图片: {self.unmatched_images} 张")
+            lines.append(tr("import.summary_unmatched_images", count=self.unmatched_images))
         if self.unmatched_labels:
-            lines.append(f"无匹配标注: {self.unmatched_labels} 个")
+            lines.append(tr("import.summary_unmatched_labels", count=self.unmatched_labels))
         if self.class_names:
             names = [self.class_names[k] for k in sorted(self.class_names)]
-            lines.append(f"类别 ({len(names)}): {names}")
+            lines.append(tr("import.summary_classes", count=len(names), names=names))
         if self.split_map:
             from collections import Counter
             counts = Counter(self.split_map.values())
             parts = [f"{k} {v}" for k, v in sorted(counts.items())]
-            lines.append(f"划分: {' / '.join(parts)}")
+            lines.append(tr("import.summary_splits", splits=" / ".join(parts)))
         if self.parse_errors:
-            lines.append(f"\n解析错误 ({len(self.parse_errors)}):")
+            lines.append(tr("import.summary_parse_errors", count=len(self.parse_errors)))
             for err in self.parse_errors[:5]:
                 lines.append(f"  - {err}")
             if len(self.parse_errors) > 5:
-                lines.append(f"  ... 及其他 {len(self.parse_errors) - 5} 个错误")
+                lines.append(tr("import.summary_more_errors", count=len(self.parse_errors) - 5))
         if self.warnings:
-            lines.append(f"警告 ({len(self.warnings)}):")
+            lines.append(tr("import.summary_warnings", count=len(self.warnings)))
             for warn in self.warnings[:5]:
                 lines.append(f"  - {warn}")
         return "\n".join(lines)

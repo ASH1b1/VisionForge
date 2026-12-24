@@ -37,6 +37,12 @@ KIND_LABELS = {
     "obb": "旋转框",
     "pose": "姿态",
 }
+KIND_LABELS_EN = {
+    "bbox": "boxes",
+    "polygon": "polygons",
+    "obb": "OBB",
+    "pose": "pose",
+}
 
 
 @dataclass
@@ -177,7 +183,19 @@ def format_export_skip_message(
     written: int,
     skipped: Mapping[str, int] | None,
     task_label: str,
+    *,
+    lang: str | None = None,
 ) -> str:
+    if lang == "en":
+        text = f"Exported {int(written)} {task_label}"
+        parts = []
+        for kind, count in (skipped or {}).items():
+            if count:
+                parts.append(f"{int(count)} {KIND_LABELS_EN.get(kind, kind)}")
+        if parts:
+            text += f", skipped {', '.join(parts)}"
+        return text
+
     text = f"已导出 {int(written)} 条{task_label}"
     parts = []
     for kind, count in (skipped or {}).items():
