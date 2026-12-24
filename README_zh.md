@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <strong>简体中文</strong> · <a href="README_en.md">English</a>
+<strong><a href="README_zh.md">简体中文</a></strong> · <a href="README.md">English</a>  
   &nbsp;&nbsp;|&nbsp;&nbsp;
   <a href="#工作流与核心能力">工作流</a> ·
   <a href="#支持的任务与格式">任务与格式</a> ·
