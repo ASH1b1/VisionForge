@@ -31,7 +31,7 @@ class ProductConfig:
 
 _CONFIG = ProductConfig(
     app_name="VisionForge",
-    app_version="3.0.0-dev",
+    app_version="1.0.0",
     organization="VisionForge",
     window_title="VisionForge — Annotate & Detect",
     about_html="""

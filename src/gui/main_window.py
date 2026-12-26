@@ -26,14 +26,13 @@ from PySide6.QtWidgets import (
 )
 
 
+from src.product_config import get_product_config
+from src.runtime_paths import get_bundle_root
+
+
 def _get_project_root() -> Path:
     """获取项目根目录，兼容 PyInstaller 打包（sys._MEIPASS）和源码运行（__file__）。"""
-    if getattr(_sys, "frozen", False):
-        return Path(_sys._MEIPASS)
-    return Path(__file__).resolve().parents[2]
-
-
-from src.product_config import get_product_config
+    return get_bundle_root()
 
 from .components.canvas_widget import CanvasWidget, Tool
 from .components.detect_panel import DetectPanel

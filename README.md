@@ -67,13 +67,28 @@
 
 ## Quick Start
 
-### 1. Requirements
+### Option A: Prebuilt Windows Executable (Recommended, No Python Required)
+
+Download the portable Windows build from [GitHub Releases](https://github.com/ASH1b1/VisionForge/releases):
+
+1. **Choose a program package** and extract it:
+   - **NVIDIA GPU (CUDA 12.1 + CPU fallback)**: `VisionForge-v1.0.0-win64-cuda121.7z` (~1.40 GB; extract with Windows 11 built-in extractor, 7-Zip, Bandizip, or WinRAR)
+   - **CPU Lightweight (universal)**: `VisionForge-v1.0.0-win64-cpu.zip` (~254 MB)
+2. **Place offline GroundingDINO weights**: Download `VisionForge-models-grounding-dino-base.zip` (~825 MB) from the same Release and extract it directly into the `VisionForge/` folder so that `models/grounding_dino/models--IDEA-Research--grounding-dino-base/snapshots/12bdfa3120f3e7ec7b434d90674b3396eccf88eb/model.safetensors` sits next to `VisionForge.exe`.
+   *(Optional)* Place `models/sam3/sam3/sam3.pt` for interactive SAM3 segmentation (see [Model Weights & Offline Paths](#model-weights--offline-paths)).
+3. **Launch**: Double-click `VisionForge.exe`. ONNX Runtime is pre-bundled for custom YOLO `.onnx` pre-labeling.
+
+---
+
+### Option B: Run from Source
+
+#### 1. Requirements
 
 - **OS**: Windows 10 / 11 (`x86_64`)
 - **Tools**: Git, Anaconda or Miniconda (`Python 3.10+`)
 - **Hardware**: 8 GB RAM minimum; compatible NVIDIA GPU + driver optional for faster inference
 
-### 2. Install
+#### 2. Install
 
 ```powershell
 git clone https://github.com/ASH1b1/VisionForge.git
@@ -89,7 +104,7 @@ For NVIDIA GPU inference, replace the last command with:
 pip install -r requirements-gpu.txt
 ```
 
-### 3. Download GroundingDINO Weights
+#### 3. Download GroundingDINO Weights
 
 At minimum, download the offline GroundingDINO weights before first launch:
 
@@ -107,12 +122,12 @@ Verify the final file resolves to the pinned snapshot path:
 models/grounding_dino/models--IDEA-Research--grounding-dino-base/snapshots/12bdfa3120f3e7ec7b434d90674b3396eccf88eb/model.safetensors
 ```
 
-### 4. Launch & Create Your First AI Annotation
+#### 4. Launch & Create Your First AI Annotation
 
 Run the launcher script or start from PowerShell:
 
 ```bat
-启动.bat
+start.bat
 ```
 
 ```powershell

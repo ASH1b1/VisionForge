@@ -51,6 +51,9 @@ def test_src_python_has_no_groundingdino2_env_name():
 
 
 def test_launch_bat_hard_cuts_to_visionforge():
-    text = (_REPO_ROOT / "启动.bat").read_text(encoding="utf-8")
+    launcher = _REPO_ROOT / "start.bat"
+    if not launcher.exists():
+        launcher = _REPO_ROOT / "启动.bat"
+    text = launcher.read_text(encoding="utf-8")
     assert "visionforge" in text
     assert "groundingdino2" not in text

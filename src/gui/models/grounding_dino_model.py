@@ -4,22 +4,40 @@ from __future__ import annotations
 import os
 import sys as _sys
 
-# 模型目录：备份路径（HuggingFace 缓存格式）
-# PyInstaller 兼容：打包后资源在 sys._MEIPASS，源码运行用 __file__ 相对路径
-if getattr(_sys, "frozen", False):
-    _BACKUP_MODELS_ROOT = os.path.join(_sys._MEIPASS, "models", "grounding_dino")
-else:
-    _BACKUP_MODELS_ROOT = os.path.join(
-        os.path.dirname(__file__), "..", "..", "..", "models", "grounding_dino"
-    )
-os.environ["HF_HOME"] = os.path.abspath(_BACKUP_MODELS_ROOT)
+from src.runtime_paths import resolve_model_subpath
 
 # 模型快照路径（直接路径加载，避免 HF Hub 缓存解析问题）
 _SNAPSHOT_HASH = "12bdfa3120f3e7ec7b434d90674b3396eccf88eb"
-_SNAPSHOT_PATH = os.path.join(
-    _BACKUP_MODELS_ROOT, "models--IDEA-Research--grounding-dino-base",
-    "snapshots", _SNAPSHOT_HASH
-)
+
+
+def _resolve_grounding_paths(fallback_model_path: str = "") -> tuple[str, str]:
+    """Resolve GroundingDINO HF_HOME root and pinned snapshot directory."""
+    models_root = str(resolve_model_subpath("grounding_dino"))
+    snapshot_path = str(
+        resolve_model_subpath(
+            "grounding_dino",
+            "models--IDEA-Research--grounding-dino-base",
+            "snapshots",
+            _SNAPSHOT_HASH,
+        )
+    )
+    if not os.path.exists(snapshot_path) and fallback_model_path:
+        fallback_snap = os.path.join(
+            fallback_model_path,
+            "models",
+            "grounding_dino",
+            "models--IDEA-Research--grounding-dino-base",
+            "snapshots",
+            _SNAPSHOT_HASH,
+        )
+        if os.path.exists(fallback_snap):
+            models_root = os.path.join(fallback_model_path, "models", "grounding_dino")
+            snapshot_path = fallback_snap
+    return models_root, snapshot_path
+
+
+_BACKUP_MODELS_ROOT, _SNAPSHOT_PATH = _resolve_grounding_paths()
+os.environ["HF_HOME"] = os.path.abspath(_BACKUP_MODELS_ROOT)
 
 import logging
 import threading
@@ -127,9 +145,10 @@ class GroundingDINOModel(QObject):
                 # 延迟导入 transformers
                 AutoProcessor, AutoModelForZeroShotObjectDetection = _lazy_import_transformers()
 
-                # 直接从快照路径加载（绕过 HF Hub 缓存解析）
-                # _SNAPSHOT_PATH 已包含完整的模型文件路径
-                model_load_path = _SNAPSHOT_PATH if os.path.exists(_SNAPSHOT_PATH) else self.model_path
+                # 直接从快照路径加载（绕过 HF Hub 缓存解析），每次加载动态解析外部 models 目录
+                models_root, snap_path = _resolve_grounding_paths(self.model_path)
+                os.environ["HF_HOME"] = os.path.abspath(models_root)
+                model_load_path = snap_path if os.path.exists(snap_path) else self.model_path
 
                 self.loading_progress.emit(tr("model.progress_load_processor"))
                 processor = AutoProcessor.from_pretrained(model_load_path)

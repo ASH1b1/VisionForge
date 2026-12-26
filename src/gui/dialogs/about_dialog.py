@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from src.product_config import get_product_config
+from src.runtime_paths import resolve_bundled_path
 
 from ..i18n import tr
 from ..styles.theme_tokens import (
@@ -48,12 +49,11 @@ class AboutDialog(QDialog):
         self._setup_ui()
 
     def _load_logo(self) -> QPixmap | None:
-        root = Path(__file__).resolve().parents[3]
         for rel in (
             getattr(self._cfg, "app_icon_relpath", "src/gui/resources/app_icon.png"),
             self._cfg.logo_filename,
         ):
-            p = root / rel
+            p = resolve_bundled_path(rel)
             if p.exists():
                 pm = QPixmap(str(p))
                 if not pm.isNull():
@@ -61,12 +61,11 @@ class AboutDialog(QDialog):
         return None
 
     def _load_wechat_qr(self) -> QPixmap | None:
-        root = Path(__file__).resolve().parents[3]
         for rel in (
             getattr(self._cfg, "wechat_qr_relpath", "assets/公众号.png"),
             "assets/公众号.png",
         ):
-            p = root / rel
+            p = resolve_bundled_path(rel)
             if p.exists():
                 pm = QPixmap(str(p))
                 if not pm.isNull():

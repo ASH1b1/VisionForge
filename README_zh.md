@@ -67,13 +67,28 @@
 
 ## 快速开始
 
-### 1. 环境要求
+### 方式一：直接下载 Windows 免安装版（推荐，无需配置 Python 环境）
+
+前往 [GitHub Releases](https://github.com/ASH1b1/VisionForge/releases) 下载免安装便携包：
+
+1. **选择并解压主程序包**：
+   - **NVIDIA GPU 加速版（CUDA 12.1，无 N 卡自动回退 CPU）**：`VisionForge-v1.0.0-win64-cuda121.7z`（约 1.40 GB，可用 Windows 11 自带解压、7-Zip、Bandizip 或 WinRAR 解压）
+   - **CPU 轻量通用版**：`VisionForge-v1.0.0-win64-cpu.zip`（约 254 MB）
+2. **放置离线 GroundingDINO 权重**：在同一 Release 页面下载 `VisionForge-models-grounding-dino-base.zip`（约 825 MB），直接解压到 `VisionForge/` 根目录，使 `models/grounding_dino/models--IDEA-Research--grounding-dino-base/snapshots/12bdfa3120f3e7ec7b434d90674b3396eccf88eb/model.safetensors` 位于 `VisionForge.exe` 同级的 `models/` 目录下。
+   （可选）如需使用 SAM3 交互式精细分割，请按下方[模型权重与离线路径](#模型权重与离线路径)放置 `models/sam3/sam3/sam3.pt`。
+3. **启动**：直接双击 `VisionForge.exe` 即可运行（已内置 ONNX Runtime，支持直接加载自定义 YOLO `.onnx` 权重）。
+
+---
+
+### 方式二：从源码运行
+
+#### 1. 环境要求
 
 - **操作系统**：Windows 10 / 11（x86_64）
 - **基础工具**：Git、Anaconda 或 Miniconda（Python 3.10+）
 - **硬件建议**：8 GB 内存起步；如需 GPU 加速推理，请准备兼容的 NVIDIA 驱动
 
-### 2. 安装依赖
+#### 2. 安装依赖
 
 ```powershell
 git clone https://github.com/ASH1b1/VisionForge.git
@@ -89,7 +104,7 @@ pip install -r requirements-cpu.txt
 pip install -r requirements-gpu.txt
 ```
 
-### 3. 下载基础模型权重（GroundingDINO）
+#### 3. 下载基础模型权重（GroundingDINO）
 
 首次运行至少需放置 GroundingDINO 离线权重：
 
@@ -107,12 +122,12 @@ huggingface-cli download IDEA-Research/grounding-dino-base `
 models/grounding_dino/models--IDEA-Research--grounding-dino-base/snapshots/12bdfa3120f3e7ec7b434d90674b3396eccf88eb/model.safetensors
 ```
 
-### 4. 启动与完成第一张 AI 标注
+#### 4. 启动与完成第一张 AI 标注
 
 双击运行启动脚本，或在终端启动：
 
 ```bat
-启动.bat
+start.bat
 ```
 
 ```powershell

@@ -22,6 +22,11 @@ def _lazy_import_torch():
         _torch = _t
     return _torch
 
+from src.runtime_paths import (
+    get_bundle_root,
+    resolve_bundled_path,
+    resolve_model_subpath,
+)
 from ..i18n import tr
 from ..utils.segmentation_utils import mask_to_polygon, normalize_polygon, xyxy_pixels_to_yolo
 from ..utils.sam_click_mask import select_mask_containing_click
@@ -29,17 +34,13 @@ from ..utils.sam_click_mask import select_mask_containing_click
 
 def _get_project_root() -> Path:
     """获取项目根目录，兼容 PyInstaller 打包（sys._MEIPASS）和源码运行（__file__）。"""
-    if getattr(sys, "frozen", False):
-        # PyInstaller 打包后，所有资源存放在 sys._MEIPASS
-        return Path(sys._MEIPASS)
-    # 源码运行：sam3_model.py 位于 src/gui/models/sam3_model.py
-    return Path(__file__).resolve().parents[3]
+    return get_bundle_root()
 
 
 _project_root = _get_project_root()
 
-DEFAULT_SAM3_CHECKPOINT = _project_root / "models" / "sam3" / "sam3" / "sam3.pt"
-DEFAULT_SAM3_SOURCE_ROOT = _project_root / "sam3_src"
+DEFAULT_SAM3_CHECKPOINT = resolve_model_subpath("sam3", "sam3", "sam3.pt")
+DEFAULT_SAM3_SOURCE_ROOT = resolve_bundled_path("sam3_src")
 DEFAULT_CONFIDENCE_THRESHOLD = 0.5
 
 
@@ -52,8 +53,18 @@ class SAM3Model(QObject):
 
     def __init__(self, checkpoint_path=None, source_root=None, parent=None):
         super().__init__(parent)
-        self._checkpoint_path = Path(checkpoint_path) if checkpoint_path is not None else DEFAULT_SAM3_CHECKPOINT
-        self._source_root = Path(source_root) if source_root is not None else DEFAULT_SAM3_SOURCE_ROOT
+        self._use_default_checkpoint = checkpoint_path is None
+        self._use_default_source_root = source_root is None
+        self._checkpoint_path = (
+            Path(checkpoint_path)
+            if checkpoint_path is not None
+            else resolve_model_subpath("sam3", "sam3", "sam3.pt")
+        )
+        self._source_root = (
+            Path(source_root)
+            if source_root is not None
+            else resolve_bundled_path("sam3_src")
+        )
         self._confidence_threshold = DEFAULT_CONFIDENCE_THRESHOLD
         self._lock = threading.RLock()
         self._loaded = False
@@ -114,6 +125,11 @@ class SAM3Model(QObject):
             self._loaded = False
             self._load_error = None
             self._last_error = None
+
+            if self._use_default_checkpoint:
+                self._checkpoint_path = resolve_model_subpath("sam3", "sam3", "sam3.pt")
+            if self._use_default_source_root:
+                self._source_root = resolve_bundled_path("sam3_src")
 
             if not self._checkpoint_path.exists():
                 self._load_error = f"SAM3 checkpoint not found: {self._checkpoint_path}"

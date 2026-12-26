@@ -10,6 +10,7 @@ ENV/
 build/
 develop-eggs/
 dist/
+release_artifacts/
 downloads/
 eggs/
 .eggs/
@@ -55,9 +56,6 @@ models/grounding_dino/modules/transformers_modules/locate_anything/
 .coverage
 htmlcov/
 *.cover
-
-# Packaging templates and build configuration
-packaging/
 
 # Local-only internal docs and agent instructions
 docs/
