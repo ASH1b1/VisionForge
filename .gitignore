@@ -11,6 +11,15 @@ build/
 develop-eggs/
 dist/
 release_artifacts/
+
+# Packaging templates, build configuration, and packaged deliverables
+packaging/
+VisionForge.spec
+*.spec
+*.exe
+*.7z
+*.7z.*
+*.zip
 downloads/
 eggs/
 .eggs/
@@ -81,7 +90,6 @@ debug_*.out
 !requirements.txt
 !requirements-cpu.txt
 !requirements-gpu.txt
-!packaging/*.txt
 !README.md
 !.gitignore
 

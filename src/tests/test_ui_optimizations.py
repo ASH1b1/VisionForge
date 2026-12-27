@@ -383,3 +383,41 @@ def test_main_window_and_status_dialog_lock_sam3_button_while_loading(qtbot, mon
         win.project.is_modified = False
     finally:
         MainWindow._shared_model_ctrl = orig_shared
+
+
+def test_inspector_sam_commit_bar_stylesheet_is_scoped_and_preserves_button_role(qtbot):
+    from src.gui.components.inspector_panel import InspectorPanel
+
+    panel = InspectorPanel()
+    qtbot.addWidget(panel)
+    panel.set_sam_commit_available(True)
+    assert panel._sam_bar.objectName() == "samCommitBar"
+    assert "QFrame#samCommitBar" in panel._sam_bar.styleSheet()
+    assert panel._sam_commit_btn.property("role") == "accent-jade"
+
+
+def test_topbar_progress_hidden_after_grounding_load_sequence(qtbot, monkeypatch):
+    from src.gui.controllers.model_controller import ModelController
+    from src.gui.main_window import MainWindow
+
+    orig_shared = MainWindow._shared_model_ctrl
+    try:
+        ctrl = ModelController()
+        MainWindow._shared_model_ctrl = ctrl
+        monkeypatch.setattr(ModelController, "load_grounding_dino", lambda self, root="": False)
+        win = MainWindow()
+        qtbot.addWidget(win)
+
+        ctrl._grounding_loading = True
+        win._on_model_loading("Device: cuda")
+        assert win.top_bar.model_progress.isHidden() is False
+        assert "GPU" in win.top_bar.device_label.text()
+
+        # Completion hides progress; late/trailing progress signal must not re-show it
+        ctrl._grounding_loading = False
+        win._on_model_loaded(True)
+        win._on_model_loading("Model loaded")
+        assert win.top_bar.model_progress.isHidden() is True
+        win.project.is_modified = False
+    finally:
+        MainWindow._shared_model_ctrl = orig_shared

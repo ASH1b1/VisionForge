@@ -268,14 +268,18 @@ class InspectorPanel(QWidget):
 
         # Conditional SAM3 commit prompt bar
         self._sam_bar = QFrame(self)
+        self._sam_bar.setObjectName("samCommitBar")
         self._sam_bar.setStyleSheet(
-            f"background-color: {BG_CARD}; border: 1px solid {BORDER_HAIRLINE}; border-radius: 6px;"
+            f"QFrame#samCommitBar {{ background-color: {BG_CARD}; "
+            f"border: 1px solid {BORDER_HAIRLINE}; border-radius: 6px; }}"
         )
         sam_layout = QHBoxLayout(self._sam_bar)
         sam_layout.setContentsMargins(8, 5, 8, 5)
         sam_layout.setSpacing(6)
         self._sam_hint = QLabel(tr("inspector.sam_preview_ready"), self._sam_bar)
-        self._sam_hint.setStyleSheet(f"border: none; color: {ACCENT_JADE}; font-size: 11px; font-weight: 600;")
+        self._sam_hint.setStyleSheet(
+            f"background: transparent; border: none; color: {ACCENT_JADE}; font-size: 11px; font-weight: 600;"
+        )
         sam_layout.addWidget(self._sam_hint, stretch=1)
         self._sam_commit_btn = QPushButton(tr("action.sam_commit"), self._sam_bar)
         self._sam_commit_btn.setProperty("role", "accent-jade")

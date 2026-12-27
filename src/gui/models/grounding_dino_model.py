@@ -210,8 +210,8 @@ class GroundingDINOModel(QObject):
                         pass
                     return
 
-                self.loading_finished.emit(True)
                 self.loading_progress.emit(tr("model.progress_gdino_done"))
+                self.loading_finished.emit(True)
                 logger.info("GroundingDINO model loaded successfully")
                 try:
                     self.warmup()
@@ -241,8 +241,8 @@ class GroundingDINOModel(QObject):
                     self.model = None
                     self.processor = None
 
-                self.loading_finished.emit(False)
                 self.loading_progress.emit(tr("model.progress_load_failed", msg=str(e)))
+                self.loading_finished.emit(False)
 
         thread = threading.Thread(target=_load, daemon=True)
         thread.start()

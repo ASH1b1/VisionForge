@@ -599,14 +599,16 @@ class MainWindow(QMainWindow):
         pass
 
     def _on_model_loading(self, message: str) -> None:
-        self._show_model_load_progress()
+        if self.model_ctrl.is_any_model_loading():
+            self._show_model_load_progress()
         for token in ("Device:", "使用设备:"):
             if token in message:
                 device = message.split(token)[-1].strip()
                 self._device = device.upper()
                 self.top_bar.set_device(device)
                 break
-        self._show_status(tr("status.model_loading", message=message), 0)
+        if self.model_ctrl.is_any_model_loading():
+            self._show_status(tr("status.model_loading", message=message), 0)
 
     def _on_model_loaded(self, success: bool) -> None:
         self._hide_model_load_progress()
